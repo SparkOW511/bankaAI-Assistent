@@ -77,3 +77,11 @@ unapproved draft is enforced by three independent layers:
 
 Every payment action, including refused attempts, is written to the append-only
 `bank.audit_log`.
+
+## Known limitations
+
+- **PII name list is loaded once, at agent start-up.** Person names used for masking are
+  read from the database when the assistant starts. A payee added while it is running is
+  not masked by name until the assistant is restarted. IBANs, e-mails and phone numbers are
+  regex-based and are not affected.
+- Single customer, no authentication. See [ARCHITECTURE.md](ARCHITECTURE.md#known-weaknesses).

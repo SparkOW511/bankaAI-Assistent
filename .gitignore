@@ -21,3 +21,6 @@ htmlcov/
 .vscode/
 .idea/
 .DS_Store
+
+# Eval outputs (may contain unmasked synthetic data)
+evals/results/
