@@ -19,8 +19,9 @@ uv run pytest                 # unit + integration tests
 ```
 
 `seed-db` is idempotent: it drops and recreates the `bank` schema on every run.
-Options: `--seed` (default 42) for reproducible data, `--as-of YYYY-MM-DD` to anchor
-the 90-day window, `--database-url` to target another database.
+Data is reproducible by default: seed 42 and a fixed 90-day window ending 2026-12-20.
+Options: `--seed N`, `--as-of YYYY-MM-DD` or `--today` to move the window,
+`--database-url` to target another database.
 
 ## Data model
 

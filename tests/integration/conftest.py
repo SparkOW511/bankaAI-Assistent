@@ -1,13 +1,12 @@
-from datetime import date
-
 import psycopg
 import pytest
 
+from data.generator import DEFAULT_AS_OF
 from data.seed import seed
 from shared.config import get_settings
 from shared.db import connect
 
-AS_OF = date(2026, 12, 21)
+AS_OF = DEFAULT_AS_OF
 
 
 def pytest_collection_modifyitems(items):

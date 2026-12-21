@@ -4,10 +4,10 @@ from decimal import Decimal
 
 import pytest
 
-from data.generator import MAIN, SECOND, WINDOW_DAYS, generate
+from data.generator import DEFAULT_AS_OF, MAIN, SECOND, WINDOW_DAYS, generate
 from shared.iban import is_valid_iban
 
-AS_OF = date(2026, 12, 21)
+AS_OF = DEFAULT_AS_OF
 CATEGORIES = {
     "fuel",
     "groceries",
@@ -85,7 +85,7 @@ def test_card_merchants_have_no_iban_and_sepa_payees_do(ds):
 
 def test_monthly_recurring_payees(ds):
     per_key = Counter(t.counterparty_key for t in ds.transactions)
-    # Window 2026-09-23..2026-12-21 covers rent and salary in Oct, Nov, Dec.
+    # Window 2026-09-22..2026-12-20 covers rent and salary in Oct, Nov, Dec.
     assert per_key["landlord"] == 3
     assert per_key["employer"] == 3
     assert per_key["netflix"] == 3
@@ -103,3 +103,13 @@ def test_balances_never_go_negative(ds):
             if t.account_id == a.id:
                 balance += t.amount
                 assert balance >= 0, (a.id, t)
+
+
+@pytest.mark.parametrize("seed", range(0, 200, 7))
+def test_balances_non_negative_across_seeds(seed):
+    for d in (generate(seed=seed), generate(seed=seed, as_of=date(2026, 6, 30))):
+        for a in d.accounts:
+            balance = a.opening_balance
+            for t in (t for t in d.transactions if t.account_id == a.id):
+                balance += t.amount
+                assert balance >= 0, (seed, a.id, t)

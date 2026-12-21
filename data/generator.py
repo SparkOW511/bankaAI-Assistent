@@ -12,9 +12,9 @@ Shape of the data (~500 transactions over 90 days, two accounts):
 
 import calendar
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, time, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo
 
 from faker import Faker
@@ -23,7 +23,10 @@ from shared.iban import generate_si_iban
 
 TZ = ZoneInfo("Europe/Ljubljana")
 WINDOW_DAYS = 90
+# Fixed default anchor so demos and evals are reproducible; pass as_of explicitly for "today".
+DEFAULT_AS_OF = date(2026, 12, 20)
 CENT = Decimal("0.01")
+MIN_BALANCE_CUSHION = Decimal("500")
 
 MAIN = "acc_main"
 SECOND = "acc_second"
@@ -390,9 +393,24 @@ class _Builder:
         self.card_spending()
         self.transfers()
         self.transactions.sort(key=lambda t: t.booked_at)
+        accounts = [self._with_safe_opening_balance(a) for a in accounts]
         return Dataset(self.as_of, accounts, list(self.counterparties.values()), self.transactions)
 
+    def _with_safe_opening_balance(self, account: Account) -> Account:
+        """Raise the opening balance if needed so the account never drops below a cushion.
 
-def generate(seed: int = 42, as_of: date | None = None) -> Dataset:
-    """Generate a full dataset for the 90 days ending at `as_of` (default: today)."""
-    return _Builder(seed, as_of or datetime.now(TZ).date()).build()
+        Spending is random, so a fixed opening balance can occasionally dip below zero just
+        before payday. Deriving it from the generated flows keeps the data deterministic.
+        """
+        running, lowest = Decimal(0), Decimal(0)
+        for t in self.transactions:
+            if t.account_id == account.id:
+                running += t.amount
+                lowest = min(lowest, running)
+        floor = (MIN_BALANCE_CUSHION - lowest).quantize(Decimal("100"), rounding=ROUND_CEILING)
+        return replace(account, opening_balance=max(account.opening_balance, floor))
+
+
+def generate(seed: int = 42, as_of: date = DEFAULT_AS_OF) -> Dataset:
+    """Generate a full dataset for the 90 days ending at `as_of`."""
+    return _Builder(seed, as_of).build()

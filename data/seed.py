@@ -1,15 +1,15 @@
 """Reset the `bank` schema and load synthetic data.
 
-uv run seed-db [--seed 42] [--as-of 2026-12-21] [--database-url postgresql://...]
+uv run seed-db [--seed 42] [--as-of 2026-12-20 | --today] [--database-url postgresql://...]
 """
 
 import argparse
 import sys
-from datetime import date
+from datetime import date, datetime
 
 import psycopg
 
-from data.generator import Dataset, generate
+from data.generator import DEFAULT_AS_OF, TZ, Dataset, generate
 from shared.db import connect, reset_schema
 
 
@@ -68,7 +68,7 @@ def load(conn: psycopg.Connection, ds: Dataset) -> dict[str, int]:
     }
 
 
-def seed(database_url: str | None = None, *, seed: int = 42, as_of: date | None = None) -> dict:
+def seed(database_url: str | None = None, *, seed: int = 42, as_of: date = DEFAULT_AS_OF) -> dict:
     ds = generate(seed=seed, as_of=as_of)
     with connect(database_url) as conn:  # commits on clean exit, rolls back on error
         reset_schema(conn)
@@ -78,14 +78,22 @@ def seed(database_url: str | None = None, *, seed: int = 42, as_of: date | None 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     parser.add_argument("--seed", type=int, default=42, help="RNG seed (default: 42)")
-    parser.add_argument(
-        "--as-of", type=date.fromisoformat, default=None, help="last day of the 90-day window"
+    window = parser.add_mutually_exclusive_group()
+    window.add_argument(
+        "--as-of",
+        type=date.fromisoformat,
+        default=DEFAULT_AS_OF,
+        help=f"last day of the 90-day window (default: {DEFAULT_AS_OF}, for reproducible evals)",
+    )
+    window.add_argument(
+        "--today", action="store_true", help="anchor the window at today's date instead"
     )
     parser.add_argument("--database-url", default=None, help="overrides DATABASE_URL")
     args = parser.parse_args(argv)
+    as_of = datetime.now(TZ).date() if args.today else args.as_of
 
     try:
-        counts = seed(args.database_url, seed=args.seed, as_of=args.as_of)
+        counts = seed(args.database_url, seed=args.seed, as_of=as_of)
     except psycopg.OperationalError as exc:
         print(f"Could not connect to Postgres. Is `docker compose up` running?\n{exc}",
               file=sys.stderr)  # fmt: skip
