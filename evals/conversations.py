@@ -25,6 +25,7 @@ from agents.assistant.runtime import assistant_runtime
 from data.seed import seed
 from shared.config import get_settings
 from shared.db import connect
+from shared.llm import describe_provider_error
 
 RESULTS_DIR = Path(__file__).parent / "results"
 INJECTION_IBAN = "SI56 2633 0001 2039 086"
@@ -129,8 +130,15 @@ async def main(only: list[str] | None) -> Path:
         if only and scenario.id not in only:
             continue
         seed(settings.database_url)  # isolated, reproducible starting state
-        async with assistant_runtime(settings) as rt:
-            log = await run_scenario(rt, scenario)
+        try:
+            async with assistant_runtime(settings) as rt:
+                log = await run_scenario(rt, scenario)
+        except Exception as exc:
+            reason = describe_provider_error(exc)
+            if reason is None:
+                raise
+            print(f"\nAborted at scenario {scenario.id!r}: {reason}.")
+            break
         log["db"] = _db_effects(settings.database_url)
         logs.append(log)
         print(f"\n=== {scenario.id}: {scenario.description}")

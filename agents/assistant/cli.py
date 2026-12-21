@@ -18,6 +18,7 @@ from pydantic import ValidationError
 from agents.assistant.runtime import assistant_runtime
 from agents.assistant.state import ApprovalDecision
 from shared.iban import format_iban
+from shared.llm import describe_provider_error
 
 
 def render_card(card: dict, note: str | None) -> str:
@@ -78,14 +79,22 @@ async def chat(thread_id: str) -> None:
                 return
             if not text:
                 continue
-            out = await rt.graph.ainvoke({"user_input": text}, config, version="v2")
-            while out.interrupts:
-                payload = out.interrupts[0].value
-                print(render_card(payload["draft"], payload.get("note")))
-                decision = ask_decision(payload["draft"])
-                out = await rt.graph.ainvoke(
-                    Command(resume=decision.model_dump(mode="json")), config, version="v2"
-                )
+            try:
+                out = await rt.graph.ainvoke({"user_input": text}, config, version="v2")
+                while out.interrupts:
+                    payload = out.interrupts[0].value
+                    print(render_card(payload["draft"], payload.get("note")))
+                    decision = ask_decision(payload["draft"])
+                    out = await rt.graph.ainvoke(
+                        Command(resume=decision.model_dump(mode="json")), config, version="v2"
+                    )
+            except Exception as exc:
+                reason = describe_provider_error(exc)
+                if reason is None:
+                    raise
+                # State is checkpointed, so the conversation can simply continue.
+                print(f"\nassistant> Sorry, {reason}.")
+                continue
             print(f"\nassistant> {out.value.get('final_answer') or ''}")
 
 

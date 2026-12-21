@@ -64,3 +64,30 @@ def get_chat_model(settings: Settings | None = None) -> BaseChatModel:
             max_retries=2,
         )
     raise LLMConfigError(f"unsupported LLM_PROVIDER {s.llm_provider!r}")
+
+
+def describe_provider_error(exc: BaseException) -> str | None:
+    """A short, user-facing description of an LLM provider failure, or None if `exc` is not
+    one. Walks exception groups and causes (anyio/LangGraph wrap the original error)."""
+    import openai
+
+    pending = [exc]
+    while pending:
+        e = pending.pop()
+        if isinstance(e, BaseExceptionGroup):
+            pending.extend(e.exceptions)
+            continue
+        if isinstance(e, openai.RateLimitError):
+            body = str(e)
+            if "credits" in body or "quota" in body:
+                return "the LLM provider rejected the request: no credits/quota left on the account"
+            return "the LLM provider is rate limiting requests; try again shortly"
+        if isinstance(e, openai.AuthenticationError):
+            return "the LLM provider rejected the API key (check .env)"
+        if isinstance(e, openai.APIConnectionError):
+            return "could not reach the LLM provider (network)"
+        if isinstance(e, openai.APIError):
+            return f"the LLM provider returned an error: {type(e).__name__}"
+        if e.__cause__ is not None:
+            pending.append(e.__cause__)
+    return None

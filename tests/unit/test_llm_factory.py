@@ -47,3 +47,23 @@ def test_missing_settings_fail_with_clear_message():
 )  # fmt: skip
 def test_v1_base_url_normalization(endpoint):
     assert azure_v1_base_url(endpoint) == "https://res.openai.azure.com/openai/v1"
+
+
+def _rate_limit(message: str):
+    import httpx
+    import openai
+
+    response = httpx.Response(429, request=httpx.Request("POST", "https://api.openai.com/v1/x"))
+    return openai.RateLimitError(message, response=response, body=None)
+
+
+def test_describe_provider_error_unwraps_groups_and_causes():
+    from shared.llm import describe_provider_error
+
+    inner = _rate_limit("You have no credits remaining.")
+    wrapped = RuntimeError("node failed")
+    wrapped.__cause__ = inner
+    group = ExceptionGroup("task group", [wrapped])
+    assert "no credits" in describe_provider_error(group)
+    assert "rate limiting" in describe_provider_error(_rate_limit("slow down"))
+    assert describe_provider_error(ValueError("unrelated")) is None
