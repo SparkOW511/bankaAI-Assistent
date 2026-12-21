@@ -126,7 +126,7 @@ live Azure deployment.
 ## Deployment
 
 [`deploy/azure/`](deploy/azure/README.md) deploys the same code to Azure Container Apps
-in `belgiumcentral` with one script (`./deploy.sh`), all infrastructure in Bicep:
+in `denmarkeast` with one script (`./deploy.sh`), all infrastructure in Bicep:
 
 - the MCP server as an **internal-only** app, with a bearer token on every request;
 - the agent and UI as the only public app (HTTPS, behind a password gate, 20 messages per

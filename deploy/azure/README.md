@@ -25,7 +25,7 @@ flowchart LR
 
 | Piece | Choice | Why |
 |---|---|---|
-| Region | `belgiumcentral` | The Azure for Students subscription allows only a few EU/IN regions. `spaincentral` was tried first, but on 2026-12-21 it had no capacity for Postgres B1ms (`RegionalAllocationFailed`). |
+| Region | `denmarkeast` | The Azure for Students subscription allows only a few EU/IN regions. On 2026-12-21 `spaincentral` and `belgiumcentral` (all three zones) had no capacity for Postgres B1ms (`RegionalAllocationFailed`) and `austriaeast` failed too. A one-minute create probe found capacity in `denmarkeast`. |
 | Compute | Container Apps, Consumption profile, VNet-integrated | Scale to zero; websockets for Streamlit without extra config. |
 | MCP server | Own app, **internal ingress only** | Not reachable from the internet. Every request also needs a bearer token from Key Vault, so being inside the network is not enough. |
 | UI + agent | The only public app, HTTPS only, sticky sessions, max 1 replica | Streamlit sessions and the agent runtime live in process memory. |
@@ -82,7 +82,7 @@ cd deploy/azure
 
 What it does (about 20 minutes the first time, most of it Postgres):
 
-1. Registers the resource providers and creates `rg-banka-agents` in `belgiumcentral`.
+1. Registers the resource providers and creates `rg-banka-dk` in `denmarkeast`.
 2. **Stage 1** (`foundation.bicep`): managed identities, Key Vault, Container Registry.
    You get "Key Vault Secrets Officer" on the vault.
 3. **Secrets**: asks for `OPENAI_API_KEY`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`
@@ -115,12 +115,12 @@ region.
 
 ```bash
 # Logs
-az containerapp logs show -g rg-banka-agents -n banka-ui --follow
-az containerapp logs show -g rg-banka-agents -n banka-mcp --follow
-az containerapp job execution list -g rg-banka-agents -n banka-seed -o table
+az containerapp logs show -g rg-banka-dk -n banka-ui --follow
+az containerapp logs show -g rg-banka-dk -n banka-mcp --follow
+az containerapp job execution list -g rg-banka-dk -n banka-seed -o table
 
 # Reset the demo database now
-az containerapp job start -g rg-banka-agents -n banka-seed
+az containerapp job start -g rg-banka-dk -n banka-seed
 ```
 
 ## Stop it to save credits
@@ -137,7 +137,7 @@ new UI password).
 
 ## Estimated monthly cost
 
-Retail prices for `belgiumcentral`, USD, from the
+Retail prices for `denmarkeast`, USD, from the
 [Azure Retail Prices API](https://prices.azure.com/api/retail/prices) on 2026-12-21.
 These are estimates. Check the [pricing calculator](https://azure.microsoft.com/pricing/calculator/)
 before you rely on them.

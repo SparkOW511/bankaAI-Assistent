@@ -3,7 +3,7 @@
 # The apps already scale to zero when idle. Azure restarts a stopped Postgres server
 # automatically after 7 days; for longer breaks use destroy.sh and deploy.sh again.
 set -euo pipefail
-RESOURCE_GROUP="${RESOURCE_GROUP:-rg-banka-agents}"
+RESOURCE_GROUP="${RESOURCE_GROUP:-rg-banka-dk}"
 PG="$(az deployment group show -g "$RESOURCE_GROUP" -n foundation \
   --query properties.outputs.postgresServerName.value -o tsv)"
 # 31 February never comes: the schedule stays, the job never fires.

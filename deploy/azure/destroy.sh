@@ -2,7 +2,7 @@
 # Delete everything (resource group) and purge the soft-deleted Key Vault so that a later
 # deploy.sh into the same resource group can reuse its name. Irreversible.
 set -euo pipefail
-RESOURCE_GROUP="${RESOURCE_GROUP:-rg-banka-agents}"
+RESOURCE_GROUP="${RESOURCE_GROUP:-rg-banka-dk}"
 KV="$(az deployment group show -g "$RESOURCE_GROUP" -n foundation \
   --query properties.outputs.keyVaultName.value -o tsv 2>/dev/null || true)"
 read -r -p "Delete resource group $RESOURCE_GROUP and all its data? Type its name to confirm: " answer
