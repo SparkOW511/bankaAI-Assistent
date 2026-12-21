@@ -1,8 +1,29 @@
-# Recording the demo GIF
+# The demo GIF
+
+`docs/demo.gif` is a rendered replay, not a screen recording. Screen capture did not work
+on the machine used, so one session in the Streamlit UI was captured as screenshots and
+replayed with [Remotion](https://www.remotion.dev/). Each message, answer and card value
+in [`docs/demo/src/session.ts`](demo/src/session.ts) is copied verbatim from that session,
+in the order it happened. Only the typing, the spinner and the cursor are animated. The
+layout uses the same tokens as `ui/render.py` and `.streamlit/config.toml`.
+
+Re-render (Node 20+; Remotion downloads its own headless browser and encoder):
+
+```bash
+cd docs/demo
+npm install
+npm run studio    # optional: preview in the browser
+npm run render    # writes ../demo.gif
+```
+
+If you record a new session, replace the contents of `session.ts` with what the assistant
+said. Do not edit answers to make them look better.
+
+# Recording a screen capture instead
 
 Target: a 30–45 second GIF, about 960 px wide, under 10 MB, saved as `docs/demo.gif`.
 
-## 1. Prepare
+## Prepare
 
 Run everything from the repository root (the folder with `docker-compose.yml`):
 
@@ -23,7 +44,7 @@ make ui                      # re-seeds the database, then opens http://localhos
 - If the page stays on grey loading placeholders, reload it (`Cmd + Shift + R`). The
   terminal prints the actual port; it is 8502 if 8501 was already taken.
 
-## 2. Record (macOS)
+## Record (macOS)
 
 Press `Cmd + Shift + 5`, choose **Record Selected Portion**, and frame only the page
 content (no browser chrome). Then type these three messages, pausing about 2 seconds after
@@ -50,7 +71,7 @@ each answer so the viewer can read it:
 
 Stop the recording (`Cmd + Ctrl + Esc`). The file lands on the Desktop as a `.mov`.
 
-## 3. Convert to GIF
+## Convert to GIF
 
 With [ffmpeg](https://ffmpeg.org/) (`brew install ffmpeg`):
 
@@ -70,8 +91,8 @@ gifski --fps 12 --width 960 -o docs/demo.gif /tmp/demo-frames/*.png
 Trim dead time at the start and end first (QuickTime: `Cmd + T`). If the GIF is over
 10 MB, lower the fps to 10 or the width to 800.
 
-## 4. Publish
+## Publish
 
-Uncomment the image line at the top of `README.md`, check it renders, and commit
-`docs/demo.gif`. Real model output differs slightly between runs; that is fine. Do not
-edit the recording to change what the assistant said.
+Replace `docs/demo.gif`, update the caption under it in `README.md` (it currently says
+the GIF is a rendered replay), and commit. Real model output differs slightly between runs; that is fine. Do not edit
+the recording to change what the assistant said.

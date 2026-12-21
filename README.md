@@ -4,9 +4,11 @@ A banking assistant (LangGraph agent + its own MCP server) that answers question
 your accounts and prepares payments that only you can approve, with IBANs and known
 names masked before anything reaches the model.
 
-<!-- Demo GIF: record with docs/DEMO.md, save as docs/demo.gif, then uncomment:
-![Demo: a spending question, a rent payment approved on the card, a prompt injection refused](docs/demo.gif)
--->
+![Demo: a spending question, a rent payment approved and a second one rejected on the card, a prompt injection refused](docs/demo.gif)
+
+*A rendered replay of one recorded session (gpt-5.4-mini, seeded demo data), not a screen
+recording: every message, answer and card value is copied verbatim from that session.
+Source and how to re-render: [docs/DEMO.md](docs/DEMO.md).*
 
 ## What it does, and why it is built this way
 

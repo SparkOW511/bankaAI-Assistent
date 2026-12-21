@@ -31,3 +31,7 @@ htmlcov/
 
 # Eval outputs (may contain unmasked synthetic data)
 evals/results/
+
+# Remotion demo build
+docs/demo/node_modules/
+docs/demo/out/

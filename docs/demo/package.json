@@ -1,0 +1,20 @@
+{
+  "name": "banka-agents-demo",
+  "private": true,
+  "description": "Renders docs/demo.gif: a reproduction of a recorded UI session, with the assistant's answers verbatim.",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts Demo ../demo.gif --codec=gif --every-nth-frame=2 --number-of-gif-loops=0"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.551",
+    "@remotion/google-fonts": "4.0.551",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.551"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "typescript": "^5.6.0"
+  }
+}
