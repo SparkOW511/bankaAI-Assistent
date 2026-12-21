@@ -15,6 +15,10 @@ make ui                      # re-seeds the database, then opens http://localhos
 - Browser window about 1100 × 800, zoom 100 %, light mode, no bookmarks bar.
 - Wait until "Zaganjam asistenta ..." disappears before you start recording.
 - Click **Nov pogovor** if anything is left on screen.
+- If Streamlit shows a "Help agents write better apps" toast (local development only),
+  click **Don't show again**.
+- If the page stays on grey loading placeholders, reload it (`Cmd + Shift + R`). The
+  terminal prints the actual port; it is 8502 if 8501 was already taken.
 
 ## 2. Record (macOS)
 

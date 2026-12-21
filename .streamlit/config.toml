@@ -17,3 +17,8 @@ toolbarMode = "minimal"
 
 [browser]
 gatherUsageStats = false
+
+[server]
+# Explicitly off: the experimental agent API would let a non-browser client drive the
+# app, including the Approve button. Approval must come from a person in a browser.
+enableAgentApi = false
