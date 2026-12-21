@@ -120,7 +120,14 @@ secret_put agent-state-database-url "$(url bank_agent "$(generated pg-agent-pass
 TAG="$(git -C "$ROOT" rev-parse --short HEAD)"
 if [[ -n "$(git -C "$ROOT" status --porcelain)" ]]; then TAG="$TAG-dirty-$(date +%Y%m%d%H%M%S)"; fi
 log "Image $ACR/banka-agents:$TAG"
-az acr login --name "$ACR_NAME" -o none
+# A registry recreated under the same name (after destroy.sh) can take a few minutes until
+# its DNS name points to the new region.
+for attempt in $(seq 1 20); do
+  az acr login --name "$ACR_NAME" -o none 2>/dev/null && break
+  [[ "$attempt" == 20 ]] && die "cannot log in to registry $ACR_NAME"
+  echo "   registry not reachable yet, retrying in 30 s"
+  sleep 30
+done
 docker buildx build --platform linux/amd64 -t "$ACR/banka-agents:$TAG" --push "$ROOT"
 
 # ------------------------------------------------------------------ stage 2
