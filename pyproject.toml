@@ -8,6 +8,10 @@ dependencies = [
     "defusedxml>=0.7",
     "faker>=37.0",
     "httpx>=0.27",
+    "langchain-mcp-adapters>=0.3.2",
+    "langchain-openai>=1.8.11",
+    "langgraph>=1.3.5",
+    "langgraph-checkpoint-postgres>=3.3.0",
     "mcp[cli]>=1.30,<2",
     "psycopg-pool>=3.2",
     "psycopg[binary]>=3.2",
@@ -18,6 +22,7 @@ dependencies = [
 [project.scripts]
 seed-db = "data.seed:main"
 banka-mcp = "mcp_server.server:main"
+banka-assistant = "agents.assistant.cli:main"
 
 [dependency-groups]
 dev = [

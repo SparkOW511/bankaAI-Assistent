@@ -10,7 +10,7 @@ from psycopg.conninfo import conninfo_to_dict
 
 from shared.config import get_settings
 
-APP_ROLES = ("bank_mcp_reader", "bank_mcp_writer", "bank_approver")
+APP_ROLES = ("bank_mcp_reader", "bank_mcp_writer", "bank_approver", "bank_agent")
 
 
 def _role_urls() -> dict[str, str]:
@@ -19,6 +19,7 @@ def _role_urls() -> dict[str, str]:
         "bank_mcp_reader": s.mcp_reader_database_url,
         "bank_mcp_writer": s.mcp_writer_database_url,
         "bank_approver": s.approver_database_url,
+        "bank_agent": s.agent_state_database_url,
     }
 
 

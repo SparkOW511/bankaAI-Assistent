@@ -49,6 +49,8 @@ def reset_schema(conn: psycopg.Connection) -> None:
 
     ensure_roles(conn)
     with conn.cursor() as cur:
+        # Agent checkpoints live in their own schema and survive re-seeding.
+        cur.execute("CREATE SCHEMA IF NOT EXISTS agent AUTHORIZATION bank_agent")
         cur.execute(f"DROP SCHEMA IF EXISTS {SCHEMA_NAME} CASCADE")
         cur.execute(schema_sql())
         cur.execute(grants_sql())

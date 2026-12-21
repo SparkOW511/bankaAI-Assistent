@@ -170,3 +170,24 @@ async def edit_draft(
         await audit(conn, actor=edited_by, action="edit", outcome="ok", draft_id=draft_id,
                     details={"before": before})  # fmt: skip
     return result
+
+
+async def get_draft(conn: AsyncConnection, draft_id: UUID) -> dict:
+    """Read a draft as stored in the database. This, never model output, is what the
+    customer is shown when asked to approve."""
+    cur = await conn.execute(
+        """
+        SELECT d.id, d.status::text AS status, d.from_account_id, a.name AS from_account_name,
+               a.iban AS from_iban, d.to_iban, d.to_name, d.amount, d.currency, d.purpose,
+               d.updated_at, (c.id IS NOT NULL) AS known_payee
+        FROM payment_drafts d
+        JOIN accounts a ON a.id = d.from_account_id
+        LEFT JOIN counterparties c ON c.iban = d.to_iban
+        WHERE d.id = %s
+        """,
+        (draft_id,),
+    )
+    row = await cur.fetchone()
+    if row is None:
+        raise NotFoundError(f"payment draft {draft_id} not found")
+    return row

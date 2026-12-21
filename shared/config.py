@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     mcp_reader_database_url: str = f"postgresql://bank_mcp_reader:reader_local_dev@{_LOCAL}/banka"
     mcp_writer_database_url: str = f"postgresql://bank_mcp_writer:writer_local_dev@{_LOCAL}/banka"
     approver_database_url: str = f"postgresql://bank_approver:approver_local_dev@{_LOCAL}/banka"
+    # LangGraph checkpoints, in their own `agent` schema owned by this role.
+    agent_state_database_url: str = f"postgresql://bank_agent:agent_local_dev@{_LOCAL}/banka"
 
     # "Today" for relative periods (this_month, last_30_days, ...). Pinned to the seed's
     # default as-of date so demos and evals are reproducible. Unset to use the real date.
@@ -36,7 +38,10 @@ class Settings(BaseSettings):
     # Dotted path "module:Class" of the FuelPriceForecaster implementation.
     fuel_forecaster: str = "mcp_server.fuel:SampleDataForecaster"
 
-    # LLM provider is swappable via .env (wired up in phase 3).
+    # Agent loop limits
+    agent_max_tool_steps: int = 6
+
+    # LLM provider is swappable via .env.
     llm_provider: Literal["azure_openai", "openai"] = "azure_openai"
     azure_openai_endpoint: str | None = None
     azure_openai_api_key: SecretStr | None = None
@@ -59,6 +64,7 @@ class Settings(BaseSettings):
                 "mcp_reader_database_url": with_dbname(self.mcp_reader_database_url, dbname),
                 "mcp_writer_database_url": with_dbname(self.mcp_writer_database_url, dbname),
                 "approver_database_url": with_dbname(self.approver_database_url, dbname),
+                "agent_state_database_url": with_dbname(self.agent_state_database_url, dbname),
             }
         )
 

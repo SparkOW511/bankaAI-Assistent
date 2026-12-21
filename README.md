@@ -44,6 +44,11 @@ belong to real accounts.
 
 ## MCP server
 
+> **Why `mcp` is pinned to `<2`:** `langchain-mcp-adapters` (0.3.x, used by the agent)
+> declares `mcp<2.0.0`, while the MCP Python SDK has moved on to 2.x. Server and agent share
+> one uv project, so the server uses the latest 1.x line (1.30), which is the SDK's
+> maintained v1 branch. Upgrade both together once the adapters support mcp 2.x.
+
 ```bash
 uv run banka-mcp                               # stdio (spawned by an agent)
 uv run banka-mcp --transport streamable-http   # http://127.0.0.1:8000/mcp
