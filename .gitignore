@@ -2,6 +2,9 @@
 .env
 .env.*
 !.env.example
+.streamlit/secrets.toml
+*.pem
+*.key
 
 # Python
 __pycache__/
@@ -14,12 +17,16 @@ dist/
 # Tooling
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+*.log
 .coverage
 htmlcov/
 
-# Editors / OS
+# Editors / OS / AI assistants (local settings only; CLAUDE.md is versioned)
 .vscode/
 .idea/
+.cursor/
+.claude/settings.local.json
 .DS_Store
 
 # Eval outputs (may contain unmasked synthetic data)
