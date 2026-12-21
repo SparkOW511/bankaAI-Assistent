@@ -25,7 +25,7 @@ flowchart LR
 
 | Piece | Choice | Why |
 |---|---|---|
-| Region | `spaincentral` | The Azure for Students subscription allows only a few EU/IN regions. |
+| Region | `belgiumcentral` | The Azure for Students subscription allows only a few EU/IN regions. `spaincentral` was tried first, but on 2026-12-21 it had no capacity for Postgres B1ms (`RegionalAllocationFailed`). |
 | Compute | Container Apps, Consumption profile, VNet-integrated | Scale to zero; websockets for Streamlit without extra config. |
 | MCP server | Own app, **internal ingress only** | Not reachable from the internet. Every request also needs a bearer token from Key Vault, so being inside the network is not enough. |
 | UI + agent | The only public app, HTTPS only, sticky sessions, max 1 replica | Streamlit sessions and the agent runtime live in process memory. |
@@ -82,7 +82,7 @@ cd deploy/azure
 
 What it does (about 20 minutes the first time, most of it Postgres):
 
-1. Registers the resource providers and creates `rg-banka-agents` in `spaincentral`.
+1. Registers the resource providers and creates `rg-banka-agents` in `belgiumcentral`.
 2. **Stage 1** (`foundation.bicep`): managed identities, Key Vault, Container Registry.
    You get "Key Vault Secrets Officer" on the vault.
 3. **Secrets**: asks for `OPENAI_API_KEY`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`
@@ -106,7 +106,10 @@ Re-run `./deploy.sh` to ship a new commit. Existing secrets are reused.
 password. The seed job then sets the new role passwords. To replace the OpenAI or Langfuse
 key, update it in Key Vault (`az keyvault secret set ...`), then restart the UI revision.
 
-Different names or region: `RESOURCE_GROUP=... LOCATION=... ./deploy.sh`.
+Different names or region: `RESOURCE_GROUP=... LOCATION=... ./deploy.sh`. If Postgres fails
+with `RegionalAllocationFailed`, the region is out of B1ms capacity. Run `./destroy.sh`
+(Postgres must be in the same region as the VNet), then deploy to another allowed
+region.
 
 ## Operating it
 
@@ -134,7 +137,7 @@ new UI password).
 
 ## Estimated monthly cost
 
-Retail prices for `spaincentral`, USD, from the
+Retail prices for `belgiumcentral`, USD, from the
 [Azure Retail Prices API](https://prices.azure.com/api/retail/prices) on 2026-12-21.
 These are estimates. Check the [pricing calculator](https://azure.microsoft.com/pricing/calculator/)
 before you rely on them.
@@ -142,7 +145,7 @@ before you rely on them.
 | Resource | Price | Running all month |
 |---|---|---|
 | Postgres Flexible Server B1ms compute | $0.0199/hour | $14.53 |
-| Postgres storage, 32 GB | $0.1369/GB-month | $4.38 |
+| Postgres storage, 32 GB | $0.137/GB-month | $4.38 |
 | Postgres backup (7 days, within the free backup allowance) | | ~$0 |
 | Container Registry Basic | $0.1666/day | ~$5.07 |
 | Private DNS zone | | ~$0.50 |

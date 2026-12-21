@@ -6,7 +6,7 @@
 #
 # Environment (all optional):
 #   RESOURCE_GROUP   default rg-banka-agents
-#   LOCATION         default spaincentral
+#   LOCATION         default belgiumcentral
 #   OPENAI_API_KEY, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY
 #                    used only when the secret is not in Key Vault yet; otherwise you
 #                    are prompted (input hidden). They go straight to Key Vault.
@@ -20,7 +20,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ROOT="$(cd ../.. && pwd)"
 RESOURCE_GROUP="${RESOURCE_GROUP:-rg-banka-agents}"
-LOCATION="${LOCATION:-spaincentral}"
+LOCATION="${LOCATION:-belgiumcentral}"
 DB_NAME=banka
 PG_ADMIN=bankaadmin
 
