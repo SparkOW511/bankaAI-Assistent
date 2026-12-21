@@ -12,6 +12,9 @@ docker compose up -d --wait
 make ui                      # re-seeds the database, then opens http://localhost:8501
 ```
 
+- Record in an incognito window: no extensions, no stale `localhost` cookies from other
+  projects (either can block Streamlit's WebSocket and leave the page on grey
+  placeholders).
 - Browser window about 1100 × 800, zoom 100 %, light mode, no bookmarks bar.
 - Wait until "Zaganjam asistenta ..." disappears before you start recording.
 - Click **Nov pogovor** if anything is left on screen.
