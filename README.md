@@ -42,6 +42,21 @@ All data is synthetic (Faker `sl_SI`). IBANs are structurally valid Slovenian IB
 (real bank codes, national check digits and ISO 13616 mod-97 check digits) but do not
 belong to real accounts.
 
+## LLM providers
+
+The model is chosen in `.env` with `LLM_PROVIDER`; no code changes are needed.
+
+| `LLM_PROVIDER` | Settings | Client |
+|----------------|----------|--------|
+| `azure_openai` (default) | `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_OPENAI_DEPLOYMENT`, `AZURE_OPENAI_API_VERSION` empty | Azure OpenAI **v1 endpoint** (`https://<resource>.openai.azure.com/openai/v1/`), OpenAI-compatible, no api-version |
+| `azure_openai` | same, with `AZURE_OPENAI_API_VERSION` set | classic Azure OpenAI API (`AzureChatOpenAI`) |
+| `openai` | `OPENAI_API_KEY`, `OPENAI_MODEL` | OpenAI API |
+
+The demo and the eval results in this repo were produced with **OpenAI (`gpt-5.4-mini`)**,
+because the Azure subscription available to the author (student plan) has no model quota.
+The Azure paths are covered by unit tests of the client factory but have not been run
+against a live Azure deployment.
+
 ## MCP server
 
 > **Why `mcp` is pinned to `<2`:** `langchain-mcp-adapters` (0.3.x, used by the agent)
