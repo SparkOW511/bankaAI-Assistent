@@ -1,0 +1,23 @@
+# Never ship local secrets or state in the image.
+.env
+.env.*
+**/.env
+.streamlit/secrets.toml
+*.pem
+*.key
+
+.git
+.venv
+**/__pycache__
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.cursor
+.claude
+evals/results
+tests
+docs
+deploy
+docker
+*.log
+.DS_Store

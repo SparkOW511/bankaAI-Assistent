@@ -3,6 +3,7 @@
 Run:
     uv run banka-mcp                                   # stdio (spawned by an agent)
     uv run banka-mcp --transport streamable-http       # http://127.0.0.1:8000/mcp
+                                                       # (needs MCP_AUTH_TOKEN, see http.py)
 
 Tool surface, split by privilege:
     read  (bank_mcp_reader, readOnlyHint=True)  list_accounts, get_transactions,
@@ -14,7 +15,7 @@ There is intentionally no approve/reject tool: approval is a human action (share
 import argparse
 import logging
 import sys
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -103,32 +104,48 @@ def _pool(url: str, name: str) -> AsyncConnectionPool:
     )
 
 
-def build_server(settings: Settings | None = None) -> FastMCP:
+@asynccontextmanager
+async def open_app_context(settings: Settings) -> AsyncIterator[AppContext]:
+    """Database pools and HTTP client for the tools; opened once per server process."""
+    reader = _pool(settings.mcp_reader_database_url, "reader")
+    writer = _pool(settings.mcp_writer_database_url, "writer")
+    try:
+        # Fail fast at startup if the database or a role is misconfigured.
+        await reader.open(wait=True, timeout=10)
+        await writer.open(wait=True, timeout=10)
+        async with httpx.AsyncClient() as http:
+            yield AppContext(
+                settings=settings,
+                reader=reader,
+                writer=writer,
+                fx=EcbRateProvider(http, settings.ecb_rates_url, settings.ecb_cache_ttl_seconds),
+                forecaster=fuel.load_forecaster(settings.fuel_forecaster),
+            )
+    finally:
+        await writer.close()
+        await reader.close()
+
+
+def build_server(
+    settings: Settings | None = None,
+    *,
+    context: Callable[[], AppContext] | None = None,
+    **fastmcp_options,
+) -> FastMCP:
+    """The FastMCP server. By default each MCP session opens its own resources (stdio has
+    exactly one session). `context` supplies resources owned by the caller instead, which
+    the stateless HTTP server needs: there, every request is a new session."""
     settings = settings or get_settings()
 
     @asynccontextmanager
     async def lifespan(_: FastMCP) -> AsyncIterator[AppContext]:
-        reader = _pool(settings.mcp_reader_database_url, "reader")
-        writer = _pool(settings.mcp_writer_database_url, "writer")
-        try:
-            # Fail fast at startup if the database or a role is misconfigured.
-            await reader.open(wait=True, timeout=10)
-            await writer.open(wait=True, timeout=10)
-            async with httpx.AsyncClient() as http:
-                yield AppContext(
-                    settings=settings,
-                    reader=reader,
-                    writer=writer,
-                    fx=EcbRateProvider(
-                        http, settings.ecb_rates_url, settings.ecb_cache_ttl_seconds
-                    ),
-                    forecaster=fuel.load_forecaster(settings.fuel_forecaster),
-                )
-        finally:
-            await writer.close()
-            await reader.close()
+        if context is not None:
+            yield context()
+            return
+        async with open_app_context(settings) as app:
+            yield app
 
-    mcp = FastMCP("banka", instructions=INSTRUCTIONS, lifespan=lifespan)
+    mcp = FastMCP("banka", instructions=INSTRUCTIONS, lifespan=lifespan, **fastmcp_options)
     _register_tools(mcp)
     return mcp
 
@@ -277,9 +294,16 @@ def main(argv: list[str] | None = None) -> None:
     # stdout is the protocol channel for stdio: logs must go to stderr.
     logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")  # fmt: skip
-    server = build_server()
-    server.settings.host, server.settings.port = args.host, args.port
-    server.run(transport=args.transport)
+    if args.transport == "stdio":
+        build_server().run(transport="stdio")
+        return
+
+    import uvicorn
+
+    from mcp_server.http import build_http_app
+
+    uvicorn.run(build_http_app(get_settings()), host=args.host, port=args.port,
+                proxy_headers=False, server_header=False, log_level="info")  # fmt: skip
 
 
 if __name__ == "__main__":

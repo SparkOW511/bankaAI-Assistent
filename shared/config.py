@@ -38,6 +38,21 @@ class Settings(BaseSettings):
     # Dotted path "module:Class" of the FuelPriceForecaster implementation.
     fuel_forecaster: str = "mcp_server.fuel:SampleDataForecaster"
 
+    # MCP over HTTP, used in the cloud deployment. With MCP_SERVER_URL unset the agent
+    # spawns the server itself over stdio (local default).
+    mcp_server_url: str | None = None
+    # Shared bearer token between agent and MCP server; required by the HTTP server.
+    mcp_auth_token: SecretStr | None = None
+    # Comma-separated Host header values the HTTP server accepts (DNS-rebinding
+    # protection). Empty: only localhost names.
+    mcp_allowed_hosts: str = ""
+
+    # Public demo protection for the Streamlit UI. Unset = off (local development).
+    ui_password: SecretStr | None = None
+    ui_max_messages_per_session: int | None = None
+    # Across all sessions of one UI process, a cap on the LLM bill.
+    ui_max_messages_per_hour: int | None = None
+
     # Agent loop limits
     agent_max_tool_steps: int = 6
 

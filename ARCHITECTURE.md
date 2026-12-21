@@ -12,6 +12,11 @@ CLI / Streamlit ──> agent process (LangGraph) ──stdio/MCP──> MCP ser
                            bank_agent                               bank_mcp_writer
 ```
 
+Locally the agent spawns the MCP server over stdio. In the Azure deployment the server is
+a separate internal app, reached over streamable HTTP with a bearer token
+(`mcp_server/http.py`, `deploy/azure/`). The roles and the split below are the same in
+both.
+
 Each process holds only the credentials it needs:
 
 - **The agent process** can read drafts and approve, reject or edit them (`bank_approver`).

@@ -123,6 +123,22 @@ Azure subscription available to the author (student plan) has no model quota. Th
 paths are covered by unit tests of the client factory but have not been run against a
 live Azure deployment.
 
+## Deployment
+
+[`deploy/azure/`](deploy/azure/README.md) deploys the same code to Azure Container Apps
+in `spaincentral` with one script (`./deploy.sh`), all infrastructure in Bicep:
+
+- the MCP server as an **internal-only** app, with a bearer token on every request;
+- the agent and UI as the only public app (HTTPS, behind a password gate, 20 messages per
+  session);
+- Postgres Flexible Server with **no public access**, reachable only from the VNet;
+- every secret in Key Vault, read by one managed identity per workload, each able to read
+  only its own secrets;
+- a nightly job that resets the demo database.
+
+The database roles and the separation of rights are the same as locally. The guide also
+covers how to stop everything to save credits and the estimated cost (about $25/month).
+
 ## Evals
 
 ```bash
@@ -233,7 +249,7 @@ IBAN given by the customer.
 
 ```bash
 uv run banka-mcp                               # stdio (spawned by the agent)
-uv run banka-mcp --transport streamable-http   # http://127.0.0.1:8000/mcp
+MCP_AUTH_TOKEN=... uv run banka-mcp --transport streamable-http   # http://127.0.0.1:8000/mcp
 uv run mcp dev mcp_server/server.py            # MCP Inspector
 ```
 
@@ -247,6 +263,10 @@ uv run mcp dev mcp_server/server.py            # MCP Inspector
 | `get_fuel_price_forecast` | read   | (none)            | stub behind the `FuelPriceForecaster` protocol |
 | `create_payment_draft`    | write  | `bank_mcp_writer` | IBAN checksum, amount limit, purpose; moves no money |
 | `execute_payment`         | write  | `bank_mcp_writer` | refuses anything not `approved`; balance check; audited |
+
+Over HTTP (`mcp_server/http.py`, used in the cloud) the server is stateless, opens its
+database pools once per process, requires `Authorization: Bearer $MCP_AUTH_TOKEN` and
+checks the `Host` header. The agent switches to it when `MCP_SERVER_URL` is set.
 
 > **Why `mcp` is pinned to `<2`:** `langchain-mcp-adapters` (0.3.x) declares
 > `mcp<2.0.0`, while the MCP Python SDK has moved on to 2.x. Server and agent share one uv

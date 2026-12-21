@@ -1,6 +1,6 @@
 """Wire the assistant together: MCP session, database roles, checkpointer, LLM.
 
-Process boundaries by design:
+Process boundaries by design (also when the MCP server runs as a separate service):
   * the agent process holds only `bank_approver` (drafts: read/approve/reject/edit) and
     `bank_agent` (its own checkpoint schema). It cannot book a transaction.
   * the MCP server process holds `bank_mcp_reader` and `bank_mcp_writer`. It cannot approve.
@@ -38,6 +38,16 @@ _SERVER_ENV_KEYS = ("PATH", "HOME", "LANG", "SYSTEMROOT")
 
 
 def mcp_server_connection(settings: Settings) -> dict:
+    """How the agent reaches its MCP server: over HTTP when MCP_SERVER_URL is set (the
+    server runs as its own service), otherwise as a stdio child process."""
+    if settings.mcp_server_url:
+        if settings.mcp_auth_token is None:
+            raise ValueError("MCP_SERVER_URL is set but MCP_AUTH_TOKEN is not")
+        return {
+            "transport": "streamable_http",
+            "url": settings.mcp_server_url,
+            "headers": {"Authorization": f"Bearer {settings.mcp_auth_token.get_secret_value()}"},
+        }
     env = {k: os.environ[k] for k in _SERVER_ENV_KEYS if k in os.environ}
     env.update(
         MCP_READER_DATABASE_URL=settings.mcp_reader_database_url,

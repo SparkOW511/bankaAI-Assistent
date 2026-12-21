@@ -7,9 +7,12 @@ from typing import ClassVar
 import pytest
 import streamlit as st
 from langgraph.types import Command
+from pydantic import SecretStr
 from streamlit.testing.v1 import AppTest
 
+from shared import config
 from ui import host as host_module
+from ui import limits
 from ui.render import card_html, plain_markdown, safe_markdown
 
 APP = str(Path(__file__).resolve().parents[2] / "ui" / "app.py")
@@ -87,14 +90,28 @@ class FakeHost:
         return SimpleNamespace(interrupts=[interrupt], value={})
 
 
-@pytest.fixture
-def app(monkeypatch):
+def _start(monkeypatch, **ui_settings) -> AppTest:
     FakeHost.instances.clear()
     monkeypatch.setattr(host_module, "RuntimeHost", FakeHost)
+    settings = config.Settings().model_copy(
+        update={
+            "ui_password": None,
+            "ui_max_messages_per_session": None,
+            "ui_max_messages_per_hour": None,
+            **ui_settings,
+        }
+    )
+    monkeypatch.setattr(config, "get_settings", lambda: settings)
+    monkeypatch.setattr(limits, "LOGIN_FAILURE_DELAY_SECONDS", 0)
     st.cache_resource.clear()
     at = AppTest.from_file(APP, default_timeout=10)
     at.run()
     return at
+
+
+@pytest.fixture
+def app(monkeypatch):
+    return _start(monkeypatch)
 
 
 def _ask(at: AppTest, text: str) -> None:
@@ -149,3 +166,65 @@ def test_only_approve_is_primary(app):
     _ask(app, "Nakaži najemodajalcu najemnino")
     kinds = {b.label: b.proto.type for b in app.button if b.label in {"Odobri", "Zavrni"}}
     assert kinds == {"Odobri": "primary", "Zavrni": "secondary"}
+
+
+# --------------------------------------------------------------- public demo limits
+def _login(at: AppTest, password: str) -> None:
+    at.text_input[0].set_value(password)
+    at.button[0].click().run()
+
+
+def test_password_gate_hides_the_chat_until_the_password_is_right(monkeypatch):
+    at = _start(monkeypatch, ui_password=SecretStr("correct horse"))
+    assert not at.chat_input, "no chat before login"
+    _login(at, "wrong")
+    assert "Napačno geslo." in at.error[0].value
+    assert not at.chat_input
+    _login(at, "correct horse")
+    assert at.chat_input and not at.error
+
+
+def test_password_gate_locks_out_after_repeated_failures(monkeypatch):
+    at = _start(monkeypatch, ui_password=SecretStr("correct horse"))
+    for _ in range(limits.LOGIN_MAX_FAILURES):
+        _login(at, "wrong")
+    _login(at, "correct horse")
+    assert "Preveč napačnih poskusov" in at.error[0].value
+    assert not at.chat_input
+
+
+def test_session_message_limit_survives_new_conversation(monkeypatch):
+    at = _start(monkeypatch, ui_max_messages_per_session=2)
+    _ask(at, "Koliko imam na računu?")
+    _button(at, "Zavrni").click().run()
+    _button(at, "Nov pogovor").click().run()
+    _ask(at, "Še eno vprašanje")
+    _button(at, "Zavrni").click().run()
+    assert at.chat_input[0].disabled
+    _button(at, "Nov pogovor").click().run()
+    assert at.chat_input[0].disabled, "a new conversation does not reset the limit"
+
+
+def test_hourly_limit_answers_without_calling_the_model(monkeypatch):
+    at = _start(monkeypatch, ui_max_messages_per_hour=1)
+    _ask(at, "Prvo")
+    _button(at, "Zavrni").click().run()
+    calls_before = len(FakeHost.instances[-1].calls)
+    _ask(at, "Drugo")
+    assert len(FakeHost.instances[-1].calls) == calls_before
+    assert "preobremenjen" in at.chat_message[-1].markdown[0].value
+
+
+def test_sliding_window_limiter_frees_slots_after_the_window():
+    now = [0.0]
+    limiter = limits.SlidingWindowLimiter(2, window=60, clock=lambda: now[0])
+    assert limiter.try_acquire() and limiter.try_acquire()
+    assert not limiter.try_acquire()
+    now[0] = 60.0
+    assert limiter.try_acquire()
+
+
+def test_empty_configured_password_never_matches():
+    assert not limits.password_matches("", "")
+    assert limits.password_matches("abc", "abc")
+    assert not limits.password_matches("abd", "abc")
