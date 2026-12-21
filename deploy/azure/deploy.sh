@@ -6,7 +6,9 @@
 #
 # Environment (all optional):
 #   RESOURCE_GROUP   default rg-banka-dk
-#   LOCATION         default denmarkeast
+#   LOCATION         apps region (Container Apps, its VNet, logs), default belgiumcentral
+#   DATA_LOCATION    Postgres region (+ resource group, Key Vault, registry), default
+#                    denmarkeast. The two VNets are peered; Postgres stays private.
 #   OPENAI_API_KEY, LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY
 #                    used only when the secret is not in Key Vault yet; otherwise you
 #                    are prompted (input hidden). They go straight to Key Vault.
@@ -20,7 +22,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 ROOT="$(cd ../.. && pwd)"
 RESOURCE_GROUP="${RESOURCE_GROUP:-rg-banka-dk}"
-LOCATION="${LOCATION:-denmarkeast}"
+LOCATION="${LOCATION:-belgiumcentral}"
+DATA_LOCATION="${DATA_LOCATION:-denmarkeast}"
 DB_NAME=banka
 PG_ADMIN=bankaadmin
 
@@ -44,14 +47,14 @@ for ns in Microsoft.App Microsoft.ContainerRegistry Microsoft.DBforPostgreSQL Mi
   az provider register --namespace "$ns" --wait -o none
 done
 
-log "Resource group $RESOURCE_GROUP in $LOCATION"
-az group create --name "$RESOURCE_GROUP" --location "$LOCATION" --tags project=banka-agents -o none
+log "Resource group $RESOURCE_GROUP in $DATA_LOCATION (apps in $LOCATION)"
+az group create --name "$RESOURCE_GROUP" --location "$DATA_LOCATION" --tags project=banka-agents -o none
 
 # ------------------------------------------------------------------ stage 1
 log "Stage 1: identities, Key Vault, Container Registry"
 OPERATOR_ID="$(az ad signed-in-user show --query id -o tsv)"
 az deployment group create -g "$RESOURCE_GROUP" -n foundation -f foundation.bicep \
-  -p location="$LOCATION" operatorObjectId="$OPERATOR_ID" -o none
+  -p location="$DATA_LOCATION" operatorObjectId="$OPERATOR_ID" -o none
 
 out() { az deployment group show -g "$RESOURCE_GROUP" -n foundation --query "properties.outputs.$1.value" -o tsv; }
 KV="$(out keyVaultName)"
@@ -133,7 +136,7 @@ docker buildx build --platform linux/amd64 -t "$ACR/banka-agents:$TAG" --push "$
 # ------------------------------------------------------------------ stage 2
 main() {
   az deployment group create -g "$RESOURCE_GROUP" -n "main-$1" -f main.bicep -o none -p \
-    location="$LOCATION" keyVaultName="$KV" registryLoginServer="$ACR" \
+    location="$LOCATION" dataLocation="$DATA_LOCATION" keyVaultName="$KV" registryLoginServer="$ACR" \
     postgresServerName="$PG_SERVER" suffix="$SUFFIX" imageTag="$TAG" deployApps="$2"
 }
 

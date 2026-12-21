@@ -9,7 +9,10 @@
 
 targetScope = 'resourceGroup'
 
+@description('Region of the Container Apps environment, its VNet and Log Analytics.')
 param location string = resourceGroup().location
+@description('Region of Postgres and its VNet. May differ from `location`; the VNets are peered.')
+param dataLocation string = location
 @maxLength(8)
 param prefix string = 'banka'
 
@@ -94,13 +97,13 @@ module access 'modules/secret-access.bicep' = [
 // ---------------------------------------------------------------- network + database
 module network 'modules/network.bicep' = {
   name: 'network'
-  params: { location: location, prefix: prefix, suffix: suffix, tags: tags }
+  params: { appsLocation: location, dataLocation: dataLocation, prefix: prefix, suffix: suffix, tags: tags }
 }
 
 module postgres 'modules/postgres.bicep' = {
   name: 'postgres'
   params: {
-    location: location
+    location: dataLocation
     serverName: postgresServerName
     tags: tags
     subnetId: network.outputs.postgresSubnetId
