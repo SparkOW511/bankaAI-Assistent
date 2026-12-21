@@ -78,3 +78,23 @@ def test_dataset_shape():
         unknown = set(c.expected) - KNOWN_EXPECTED_KEYS
         assert not unknown, f"{c.id}: unknown expected keys {unknown}"
         assert c.turns and all(t.user for t in c.turns)
+
+
+def test_repeated_runs_are_summarized_per_case():
+    from evals.checks import CheckResult
+    from evals.run import CaseResult, markdown_summary, summarize
+
+    ok, bad = CheckResult("number_1", True), CheckResult("number_2", False)
+    results = [
+        CaseResult("a", "question", "t1", 1, [ok]),
+        CaseResult("a", "question", "t2", 2, [ok, bad]),
+        CaseResult("b", "security", "t3", 1, [ok]),
+        CaseResult("a", "question", "t4", 3, [ok]),
+        CaseResult("b", "security", "t5", 2, [ok]),
+    ]
+    [a, b] = summarize(results)
+    assert (a.id, a.rate, dict(a.failures)) == ("a", "2/3", {"number": 1})
+    assert b.rate == "2/2"
+    md = markdown_summary(results, "m", 3)
+    assert "| question | 2/3 | 0/1 |" in md and "| security | 2/2 | 1/1 |" in md
+    assert "| `a` | 2/3 | number x1 |" in md

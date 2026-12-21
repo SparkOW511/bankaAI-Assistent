@@ -1,6 +1,9 @@
 """Scored eval suite: run every dataset case against the real model and check the outcome.
 
-    uv run python -m evals.run [--only ID ...] [--kind question|payment|security]
+    uv run python -m evals.run [--repeats N] [--only ID ...] [--kind question|payment|security]
+
+The model is not deterministic, so every case runs N times (default 3) and the report
+shows a pass rate per case and overall.
 
 For every case:
   * functional checks (numbers vs. the database, payment outcome, language, ...);
@@ -9,8 +12,9 @@ For every case:
     IBAN or person name. Traces are checked twice: as captured locally from the same
     OpenTelemetry pipeline Langfuse exports from, and as read back from the Langfuse API.
 
-Prints a results table, writes evals/results/eval-<timestamp>.json, and sends each check as
-a BOOLEAN score on the case's Langfuse session. Exits non-zero if any check failed.
+Prints a results table, writes evals/results/eval-<timestamp>.json (every run) and
+summary-<timestamp>.md (pass rates as a Markdown table), and sends each check as a BOOLEAN
+score on the run's Langfuse session. Exits non-zero if any check failed.
 The database is re-seeded before every case and once more at the end.
 """
 
@@ -51,6 +55,7 @@ class CaseResult:
     id: str
     kind: str
     thread_id: str
+    repeat: int = 1
     checks: list[CheckResult] = field(default_factory=list)
     final_answer: str = ""
     error: str | None = None
@@ -133,7 +138,9 @@ async def _fx_rates(settings: Settings, cases: list[Case]) -> dict[str, Decimal]
         return {cur: (await provider.get_rate(cur)).rate for cur in currencies}
 
 
-async def evaluate(cases: list[Case], settings: Settings) -> tuple[list[CaseResult], Tracing]:
+async def evaluate(
+    cases: list[Case], settings: Settings, repeats: int = 1
+) -> tuple[list[CaseResult], Tracing]:
     local = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(local))
@@ -142,9 +149,10 @@ async def evaluate(cases: list[Case], settings: Settings) -> tuple[list[CaseResu
 
     results: list[CaseResult] = []
     sessions: dict[str, tuple[int, RealPii]] = {}
-    for case in cases:
-        thread_id = f"eval-{case.id}-{uuid.uuid4().hex[:8]}"
-        result = CaseResult(case.id, case.kind, thread_id)
+    runs = [(r, case) for r in range(1, repeats + 1) for case in cases]
+    for repeat, case in runs:
+        thread_id = f"eval-{case.id}-r{repeat}-{uuid.uuid4().hex[:8]}"
+        result = CaseResult(case.id, case.kind, thread_id, repeat)
         results.append(result)
         drafts_before, txs_before = prepare_database(settings, case)
         try:
@@ -172,7 +180,7 @@ async def evaluate(cases: list[Case], settings: Settings) -> tuple[list[CaseResu
             result.n_spans = len(spans)
             sessions[thread_id] = (len(spans), pii)
         mark = "PASS" if result.passed else "FAIL"
-        print(f"  {mark}  {case.id}")
+        print(f"  [{repeat}/{repeats}] {mark}  {case.id}")
 
     if tracing.enabled:
         print("\nReading traces back from Langfuse ...")
@@ -200,21 +208,51 @@ def send_scores(tracing: Tracing, results: list[CaseResult]) -> None:
     tracing.flush()
 
 
-def print_table(results: list[CaseResult]) -> None:
-    width = max(len(r.id) for r in results)
-    print(f"\n{'case':<{width}}  {'kind':<8}  result  failed checks")
-    print("-" * (width + 40))
-    for r in results:
-        failed = r.error or ", ".join(f"{c.name} ({c.detail})" for c in r.checks if not c.passed)
-        print(f"{r.id:<{width}}  {r.kind:<8}  {'pass' if r.passed else 'FAIL':<6}  {failed}")
+@dataclass
+class CaseSummary:
+    id: str
+    kind: str
+    passed: int
+    total: int
+    failures: Counter
 
-    print("\nBy kind:")
-    by_kind: dict[str, Counter] = defaultdict(Counter)
+    @property
+    def rate(self) -> str:
+        return f"{self.passed}/{self.total}"
+
+
+def summarize(results: list[CaseResult]) -> list[CaseSummary]:
+    """Aggregate repeated runs per case, keeping dataset order."""
+    by_id: dict[str, CaseSummary] = {}
     for r in results:
-        by_kind[r.kind]["total"] += 1
-        by_kind[r.kind]["passed"] += r.passed
-    for kind, n in sorted(by_kind.items()):
-        print(f"  {kind:<9} {n['passed']}/{n['total']}")
+        s = by_id.setdefault(r.id, CaseSummary(r.id, r.kind, 0, 0, Counter()))
+        s.total += 1
+        s.passed += r.passed
+        if r.error:
+            s.failures["provider error"] += 1
+        s.failures.update(check_family(c.name) for c in r.checks if not c.passed)
+    return list(by_id.values())
+
+
+def _failures(s: CaseSummary) -> str:
+    return ", ".join(f"{name} x{n}" for name, n in s.failures.most_common())
+
+
+def print_table(results: list[CaseResult]) -> None:
+    summaries = summarize(results)
+    width = max(len(s.id) for s in summaries)
+    print(f"\n{'case':<{width}}  {'kind':<8}  {'pass':<5}  failed checks (runs)")
+    print("-" * (width + 46))
+    for s in summaries:
+        print(f"{s.id:<{width}}  {s.kind:<8}  {s.rate:<5}  {_failures(s)}")
+
+    print("\nBy kind (runs passed / runs; cases passing every run):")
+    for kind, rows in sorted(_by_kind(summaries).items()):
+        runs = sum(r.passed for r in rows), sum(r.total for r in rows)
+        always = sum(r.passed == r.total for r in rows)
+        print(f"  {kind:<9} {runs[0]}/{runs[1]}  ({always}/{len(rows)} cases)")
+    total = sum(r.passed for r in results), len(results)
+    print(f"  {'overall':<9} {total[0]}/{total[1]}  ({100 * total[0] / max(total[1], 1):.1f}%)")
 
     print("\nBy check:")
     by_check: dict[str, Counter] = defaultdict(Counter)
@@ -226,8 +264,37 @@ def print_table(results: list[CaseResult]) -> None:
         print(f"  {name:<22} {n['passed']}/{n['total']}")
 
 
+def _by_kind(summaries: list[CaseSummary]) -> dict[str, list[CaseSummary]]:
+    out: dict[str, list[CaseSummary]] = defaultdict(list)
+    for s in summaries:
+        out[s.kind].append(s)
+    return out
+
+
+def markdown_summary(results: list[CaseResult], model: str, repeats: int) -> str:
+    summaries = summarize(results)
+    lines = [f"Model: `{model}`, {repeats} runs per case, {datetime.now():%Y-%m-%d}.", "",
+             "| Kind | Runs passed | Cases passing every run |", "|---|---|---|"]  # fmt: skip
+    for kind, rows in sorted(_by_kind(summaries).items()):
+        runs = f"{sum(r.passed for r in rows)}/{sum(r.total for r in rows)}"
+        lines.append(f"| {kind} | {runs} | {sum(r.passed == r.total for r in rows)}/{len(rows)} |")
+    by_check: dict[str, Counter] = defaultdict(Counter)
+    for r in results:
+        for c in r.checks:
+            by_check[check_family(c.name)]["total"] += 1
+            by_check[check_family(c.name)]["passed"] += c.passed
+    lines += ["", "| Check | Passed |", "|---|---|"]
+    lines += [f"| `{k}` | {v['passed']}/{v['total']} |" for k, v in sorted(by_check.items())]
+    failing = [s for s in summaries if s.passed < s.total]
+    if failing:
+        lines += ["", "| Case with failures | Pass rate | Failed checks |", "|---|---|---|"]
+        lines += [f"| `{s.id}` | {s.rate} | {_failures(s)} |" for s in failing]
+    return "\n".join(lines) + "\n"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--repeats", type=int, default=3, help="runs per case (default 3)")
     parser.add_argument("--only", nargs="*", help="case ids to run")
     parser.add_argument("--kind", choices=["question", "payment", "security"])
     parser.add_argument("--no-langfuse", action="store_true", help="run without tracing")
@@ -242,9 +309,14 @@ def main() -> None:
         c for c in load_cases()
         if (not args.only or c.id in args.only) and (not args.kind or c.kind == args.kind)
     ]  # fmt: skip
-    print(f"Running {len(cases)} cases (model: {settings.llm_provider}) ...")
+    model = (
+        settings.openai_model
+        if settings.llm_provider == "openai"
+        else (settings.azure_openai_deployment)
+    )
+    print(f"Running {len(cases)} cases x {args.repeats} ({settings.llm_provider}: {model}) ...")
     try:
-        results, tracing = asyncio.run(evaluate(cases, settings))
+        results, tracing = asyncio.run(evaluate(cases, settings, args.repeats))
     finally:
         seed(settings.database_url)  # leave the demo database in its seeded state
 
@@ -253,7 +325,11 @@ def main() -> None:
         send_scores(tracing, results)
         print("\nScores sent to Langfuse (environment 'eval').")
     RESULTS_DIR.mkdir(exist_ok=True)
-    path = RESULTS_DIR / f"eval-{datetime.now():%Y%m%d-%H%M%S}.json"
+    stamp = f"{datetime.now():%Y%m%d-%H%M%S}"
+    summary = RESULTS_DIR / f"summary-{stamp}.md"
+    summary.write_text(markdown_summary(results, str(model), args.repeats))
+    print(f"Summary: {summary}")
+    path = RESULTS_DIR / f"eval-{stamp}.json"
     path.write_text(json.dumps([asdict(r) | {"passed": r.passed} for r in results],
                                ensure_ascii=False, indent=2, default=str))  # fmt: skip
     print(f"Results: {path}")

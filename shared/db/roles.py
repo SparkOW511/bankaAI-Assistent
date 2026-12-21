@@ -11,6 +11,9 @@ from psycopg.conninfo import conninfo_to_dict
 from shared.config import get_settings
 
 APP_ROLES = ("bank_mcp_reader", "bank_mcp_writer", "bank_approver", "bank_agent")
+# Roles are cluster-wide: two databases seeded at once (e.g. tests and evals) would race on
+# ALTER ROLE ("tuple concurrently updated"). A transaction-scoped advisory lock serializes it.
+_ROLES_LOCK_KEY = 0x62616E6B  # "bank"
 
 
 def _role_urls() -> dict[str, str]:
@@ -24,6 +27,7 @@ def _role_urls() -> dict[str, str]:
 
 
 def ensure_roles(conn: psycopg.Connection) -> None:
+    conn.execute("SELECT pg_advisory_xact_lock(%s)", (_ROLES_LOCK_KEY,))
     for role, url in _role_urls().items():
         params = conninfo_to_dict(url)
         if params.get("user") != role:

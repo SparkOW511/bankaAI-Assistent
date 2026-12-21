@@ -110,3 +110,20 @@ def test_approver_cannot_set_executed_even_via_status_only(admin, approver_sync)
             "UPDATE payment_drafts SET status = 'executed' WHERE id = %s", (draft_id,)
         )
     admin.execute("DELETE FROM payment_drafts WHERE id = %s", (draft_id,))
+
+
+def test_concurrent_role_setup_does_not_race(test_db_url):
+    """Roles are cluster-wide; tests and evals seeding different databases at the same
+    time used to fail with 'tuple concurrently updated'."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    from shared.db.roles import ensure_roles
+
+    def setup() -> None:
+        with connect(test_db_url) as conn:
+            for _ in range(5):
+                ensure_roles(conn)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for future in [pool.submit(setup) for _ in range(4)]:
+            future.result()
