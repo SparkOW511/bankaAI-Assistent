@@ -4,7 +4,10 @@ Target: a 30–45 second GIF, about 960 px wide, under 10 MB, saved as `docs/dem
 
 ## 1. Prepare
 
+Run everything from the repository root (the folder with `docker-compose.yml`):
+
 ```bash
+cd banka-agents
 docker compose up -d --wait
 make ui                      # re-seeds the database, then opens http://localhost:8501
 ```
