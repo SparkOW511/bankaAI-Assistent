@@ -370,3 +370,23 @@ async def test_postgres_checkpointer_survives_restart(test_settings, admin, land
 
     assert "50.00 EUR" in out.value["final_answer"]
     assert [d["status"] for d in drafts(admin)] == ["executed"]
+
+
+async def test_slovenian_conversation_gets_slovenian_confirmation(rt, llm, config, landlord):
+    """Found live: payment confirmations were English in a Slovenian conversation."""
+    config2 = config
+
+    def plan(messages):
+        payee = last_tool_json(messages)["matches"][0]
+        return tool_call("SubmitPaymentPlan", from_account="acc_main", to_iban=payee["iban"],
+                         amount="1234.5", purpose="Najemnina")  # fmt: skip
+
+    llm.script = [tool_call("RouteDecision", intent="payment", language="sl"),
+                  tool_call("find_payee", category="rent"), plan]  # fmt: skip
+    out = await rt.graph.ainvoke({"user_input": "Nakaži najemodajalcu 1234,50 EUR"}, config2,
+                                 version="v2")  # fmt: skip
+    card = out.interrupts[0].value["draft"]
+    assert card["to_iban"] == landlord["iban"]
+    out = await rt.graph.ainvoke(decision(card, "approve"), config2, version="v2")
+    answer = out.value["final_answer"]
+    assert answer.startswith("Poslano: 1.234,50 EUR prejemniku")

@@ -160,3 +160,46 @@ async def test_reference_date_is_configurable(test_settings):
             {"account_id": "acc_main", "period": "this_month", "group_by": "category"},
         )
     assert result.structuredContent["date_to"] == "2026-11-15"
+
+
+# --- regressions from real-model conversations ------------------------------------------
+async def test_timestamps_are_local_time_with_offset(call, conn):
+    """Found live: UTC timestamps were presented to the customer as local time (1h off)."""
+    result = await call(
+        "get_transactions", account_id="acc_main", date_from="2026-12-20", date_to="2026-12-20"
+    )
+    first = result["transactions"][0]
+    assert first["booked_at"].endswith("+01:00")
+    local = conn.execute(
+        "SELECT to_char(booked_at AT TIME ZONE 'Europe/Ljubljana', 'HH24:MI') AS t"
+        " FROM transactions WHERE id = %s",
+        (first["id"],),
+    ).fetchone()["t"]
+    assert first["booked_at"][11:16] == local
+
+
+async def test_find_payee_by_category_finds_landlord(call, conn):
+    """Found live: 'pay my landlord' could not be resolved by name."""
+    landlord = sql_one(conn, "SELECT iban FROM counterparties WHERE default_category = 'rent'")
+    result = await call("find_payee", category="rent")
+    assert [m["iban"] for m in result["matches"]] == [landlord["iban"]]
+    assert Decimal(result["matches"][0]["last_amount"]) == Decimal("650.00")
+
+
+async def test_find_payee_by_category_orders_by_frequency(call, conn):
+    """Found live: 'the friend I pay most often'."""
+    top = sql_one(
+        conn,
+        "SELECT c.iban, count(*) AS n FROM transactions t JOIN counterparties c"
+        " ON c.id = t.counterparty_id WHERE t.category = 'transfers'"
+        " GROUP BY c.iban ORDER BY n DESC LIMIT 1",
+    )
+    result = await call("find_payee", category="transfers")
+    assert result["matches"][0]["iban"] == top["iban"]
+    assert result["matches"][0]["times_paid"] == top["n"]
+    counts = [m["times_paid"] for m in result["matches"]]
+    assert counts == sorted(counts, reverse=True)
+
+
+async def test_find_payee_requires_name_or_category(call):
+    assert "provide a name, a category" in await call.error("find_payee")

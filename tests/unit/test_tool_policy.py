@@ -71,3 +71,12 @@ def test_valid_decisions():
 def test_invalid_decisions(payload):
     with pytest.raises(ValidationError):
         ApprovalDecision(**payload)
+
+
+# ---------------------------------------------------------------- localized templates
+def test_format_amount():
+    from agents.assistant.prompts import format_amount
+
+    assert format_amount("2579.18", "sl") == "2.579,18"
+    assert format_amount("2579.18", "en") == "2,579.18"
+    assert format_amount("41.5", "sl") == "41,50"

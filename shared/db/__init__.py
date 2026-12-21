@@ -9,8 +9,11 @@ from psycopg.rows import dict_row
 from shared.config import get_settings
 
 SCHEMA_NAME = "bank"
-SEARCH_PATH_OPTION = f"-c search_path={SCHEMA_NAME},public"
-CONNECT_KWARGS = {"row_factory": dict_row, "options": SEARCH_PATH_OPTION}
+BANK_TIMEZONE = "Europe/Ljubljana"
+# Timestamps are returned in the bank's local time (with offset), so neither code nor the
+# LLM ever has to convert from UTC.
+SESSION_OPTIONS = f"-c search_path={SCHEMA_NAME},public -c TimeZone={BANK_TIMEZONE}"
+CONNECT_KWARGS = {"row_factory": dict_row, "options": SESSION_OPTIONS}
 
 
 def connect(url: str | None = None, *, autocommit: bool = False) -> psycopg.Connection:

@@ -201,13 +201,24 @@ def _register_tools(mcp: FastMCP) -> None:
 
     @mcp.tool(annotations=READ_ONLY)
     async def find_payee(
-        name: Annotated[str, Field(description="Full or partial payee name, accents optional")],
         ctx: Context,
+        name: Annotated[
+            str | None, Field(description="Full or partial payee name, accents optional")
+        ] = None,
+        category: Annotated[
+            Category | None,
+            Field(
+                description="Category of past payments to this payee, e.g. 'rent' (landlord), "
+                "'transfers' (friends, family), 'subscriptions' (telecom, gym)"
+            ),
+        ] = None,
     ) -> PayeeSearch:
-        """Find past payees (people/companies with an IBAN) by name, best match first."""
+        """Find past payees (people/companies with an IBAN) by name and/or by the category
+        of past payments. With only a category, the most frequently paid come first.
+        Results include how often and how much they were last paid."""
         with _tool_errors("find_payee"):
             async with _read(ctx) as conn:
-                return await banking.find_payee(conn, name)
+                return await banking.find_payee(conn, name, category)
 
     @mcp.tool(annotations=READ_ONLY_EXTERNAL)
     async def get_exchange_rate(

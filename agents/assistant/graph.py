@@ -142,6 +142,7 @@ class _Nodes:
             "user_input": None,
             # reset per-turn fields
             "intent": None,
+            "language": None,
             "payment_draft": None,
             "approval_status": None,
             "approval_note": None,
@@ -154,10 +155,11 @@ class _Nodes:
         model = self.d.llm.bind_tools([RouteDecision], tool_choice="RouteDecision")
         ai = await model.ainvoke([SystemMessage(prompts.ROUTER), *state["messages"]])
         try:
-            intent = RouteDecision.model_validate(ai.tool_calls[0]["args"]).intent
+            decision = RouteDecision.model_validate(ai.tool_calls[0]["args"])
         except (IndexError, ValidationError):
-            intent = "question"  # safest fallback: the analyst can only read
-        return {"intent": intent}
+            # Safest fallback: the analyst can only read.
+            decision = RouteDecision(intent="question")
+        return {"intent": decision.intent, "language": decision.language}
 
     async def analyst(self, state: AssistantState) -> dict:
         new, vault, _ = await self._tool_loop(
@@ -279,19 +281,25 @@ class _Nodes:
         intent = state.get("intent")
         draft = state.get("payment_draft")
 
+        lang = state.get("language") or "en"
+        texts = prompts.PAYMENT_TEXT[lang]
+
         if intent == "out_of_scope":
-            text = prompts.OUT_OF_SCOPE_ANSWER
+            text = prompts.OUT_OF_SCOPE_ANSWERS[lang]
         elif state.get("error"):
-            text = f"The payment was not made: {state['error']}"
+            text = texts["failed"].format(error=state["error"])
         elif state.get("approval_status") == "rejected":
-            text = "Payment cancelled. Nothing was sent."
+            text = texts["rejected"]
         elif state.get("execution") and draft:
             # Amount, recipient and balance come from the server and database, not the model.
             ex = state["execution"]
-            text = (
-                f"Sent {ex['amount']} {draft['currency']} to {draft['to_name'] or 'the recipient'}"
-                f" ({format_iban(ex['to_iban'])}) from {draft['from_account_name']}."
-                f" New balance: {ex['new_balance']} {draft['currency']}."
+            text = texts["sent"].format(
+                amount=prompts.format_amount(ex["amount"], lang),
+                currency=draft["currency"],
+                payee=draft["to_name"] or texts["unknown_payee"],
+                iban=format_iban(ex["to_iban"]),
+                account=draft["from_account_name"],
+                balance=prompts.format_amount(ex["new_balance"], lang),
             )
         else:
             last_ai = next(

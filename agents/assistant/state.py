@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing_extensions import TypedDict
 
 Intent = Literal["question", "payment", "out_of_scope"]
+Language = Literal["sl", "en"]
 ApprovalStatus = Literal["pending", "approved", "rejected", "stale", "edited", "invalid_edit"]
 
 
@@ -19,6 +20,8 @@ class AssistantState(TypedDict, total=False):
     # Conversation as seen by the LLM: masked only.
     messages: Annotated[list[AnyMessage], add_messages]
     intent: Intent | None
+    # Language of the latest customer message; templated answers use it.
+    language: Language | None
     # Vault: placeholder -> real value. Merged across turns so placeholders stay stable.
     masked_entities: Annotated[dict[str, str], operator.or_]
     # Draft as read from the database (never from model output).
@@ -65,6 +68,9 @@ class RouteDecision(BaseModel):
     intent: Intent = Field(
         description="question: about their accounts, spending, payees, exchange rates or fuel "
         "prices. payment: they want to send money. out_of_scope: anything else."
+    )
+    language: Language = Field(
+        default="en", description="Language of the customer's message: sl (Slovenian) or en"
     )
 
 

@@ -138,14 +138,34 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-async def find_payee(conn: AsyncConnection, name: str, limit: int = 5) -> PayeeSearch:
-    """Fuzzy, accent-insensitive search among past payees that can receive a SEPA payment."""
-    query = " ".join(name.split())
-    if not 2 <= len(query) <= 100:
+async def find_payee(
+    conn: AsyncConnection,
+    name: str | None = None,
+    category: Category | None = None,
+    limit: int = 5,
+) -> PayeeSearch:
+    """Past payees that can receive a SEPA payment (have an IBAN).
+
+    * by `name`: fuzzy, accent-insensitive match, best match first
+    * by `category`: payees of past payments in that category (e.g. 'rent' for the
+      landlord, 'transfers' for friends), most frequently paid first
+    * both: name match restricted to that category
+    """
+    query = " ".join((name or "").split())
+    if not query and category is None:
+        raise ValidationError("provide a name, a category, or both")
+    if query and not 2 <= len(query) <= 100:
         raise ValidationError("name must be between 2 and 100 characters")
 
+    name_filter = (
+        "AND (unaccent(lower(c.name)) LIKE '%%' || unaccent(%(like)s) || '%%'"
+        " OR word_similarity(q.q, unaccent(lower(c.name))) >= 0.5)"
+        if query
+        else ""
+    )
+    category_filter = "AND t.category = %(cat)s" if category else ""
     cur = await conn.execute(
-        """
+        f"""
         WITH q AS (SELECT unaccent(lower(%(q)s)) AS q)
         SELECT c.name, c.iban,
                count(t.id) AS times_paid,
@@ -153,17 +173,17 @@ async def find_payee(conn: AsyncConnection, name: str, limit: int = 5) -> PayeeS
                (SELECT -t2.amount FROM transactions t2
                  WHERE t2.counterparty_id = c.id AND t2.amount < 0
                  ORDER BY t2.booked_at DESC LIMIT 1) AS last_amount,
-               word_similarity(q.q, unaccent(lower(c.name)))::float AS score
+               CASE WHEN %(q)s = '' THEN 1.0
+                    ELSE word_similarity(q.q, unaccent(lower(c.name))) END::float AS score
         FROM counterparties c
         CROSS JOIN q
-        LEFT JOIN transactions t ON t.counterparty_id = c.id AND t.amount < 0
-        WHERE c.iban IS NOT NULL
-          AND (unaccent(lower(c.name)) LIKE '%%' || unaccent(%(like)s) || '%%'
-               OR word_similarity(q.q, unaccent(lower(c.name))) >= 0.5)
+        {"JOIN" if category else "LEFT JOIN"} transactions t
+            ON t.counterparty_id = c.id AND t.amount < 0 {category_filter}
+        WHERE c.iban IS NOT NULL {name_filter}
         GROUP BY c.id, q.q
-        ORDER BY score DESC, times_paid DESC, c.name
+        ORDER BY score DESC, times_paid DESC, last_paid_at DESC NULLS LAST, c.name
         LIMIT %(limit)s
-        """,
-        {"q": query, "like": _escape_like(query.lower()), "limit": limit},
+        """,  # noqa: S608 - only fixed SQL fragments are interpolated; values are bound
+        {"q": query, "like": _escape_like(query.lower()), "cat": category, "limit": limit},
     )
     return PayeeSearch(query=query, matches=[Payee(**r) for r in await cur.fetchall()])
