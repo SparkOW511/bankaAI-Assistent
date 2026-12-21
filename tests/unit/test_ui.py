@@ -58,12 +58,12 @@ def test_card_escapes_database_values():
     hostile = DRAFT | {"to_name": "<script>alert(1)</script>", "purpose": "[pay](http://x)"}
     html = card_html(hostile)
     assert "<script>" not in html and "&lt;script&gt;" in html
-    assert "SI56 0610 0187 2846 373" in html and "650.00 EUR" in html
+    assert "SI56 0610 0187 2846 373" in html and "650,00 EUR" in html
 
 
 def test_card_warns_about_unknown_payee():
-    assert "New payee" in card_html(DRAFT | {"known_payee": False, "to_name": None})
-    assert "New payee" not in card_html(DRAFT)
+    assert "Preverite IBAN" in card_html(DRAFT | {"known_payee": False, "to_name": None})
+    assert "Preverite IBAN" not in card_html(DRAFT)
 
 
 # ------------------------------------------------------------------------- app flow
@@ -108,7 +108,7 @@ def _button(at: AppTest, label: str):
 def test_payment_card_then_approve_sends_resume_for_that_draft(app):
     _ask(app, "Nakaži najemodajalcu najemnino")
     assert app.chat_input[0].disabled, "no new message while a card is open"
-    _button(app, "Approve").click().run()
+    _button(app, "Odobri").click().run()
 
     host = FakeHost.instances[-1]
     resume = host.calls[-1][0]
@@ -122,7 +122,7 @@ def test_payment_card_then_approve_sends_resume_for_that_draft(app):
 
 def test_reject(app):
     _ask(app, "Nakaži najemodajalcu najemnino")
-    _button(app, "Reject").click().run()
+    _button(app, "Zavrni").click().run()
     assert FakeHost.instances[-1].calls[-1][0].resume["action"] == "reject"
     assert "preklicano" in app.chat_message[-1].markdown[0].value
 
@@ -130,7 +130,22 @@ def test_reject(app):
 def test_new_conversation_starts_a_new_thread(app):
     _ask(app, "Nakaži najemodajalcu najemnino")
     first_thread = FakeHost.instances[-1].calls[0][1]
-    _button(app, "New conversation").click().run()
+    _button(app, "Nov pogovor").click().run()
     assert not app.chat_input[0].disabled
     _ask(app, "Še enkrat")
     assert FakeHost.instances[-1].calls[-1][1] != first_thread
+
+
+def test_card_layout_amount_first_iban_monospace():
+    html = card_html(DRAFT | {"amount": "2345.75"})
+    assert html.index('class="amount"') < html.index("<dl>"), "amount is the headline"
+    assert '<p class="amount">2.345,75 EUR</p>' in html
+    assert '<dd class="value mono">SI56 0610 0187 2846 373</dd>' in html
+    for label in ("Prejemnik", "IBAN", "Namen", "Z računa"):
+        assert f"<dt>{label}</dt>" in html
+
+
+def test_only_approve_is_primary(app):
+    _ask(app, "Nakaži najemodajalcu najemnino")
+    kinds = {b.label: b.proto.type for b in app.button if b.label in {"Odobri", "Zavrni"}}
+    assert kinds == {"Odobri": "primary", "Zavrni": "secondary"}

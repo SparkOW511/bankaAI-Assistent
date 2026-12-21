@@ -17,12 +17,12 @@ from shared.llm import describe_provider_error
 from ui import host as host_module
 from ui.render import CARD_CSS, card_html, plain_markdown, safe_markdown
 
-st.set_page_config(page_title="banka assistant", layout="centered")
+st.set_page_config(page_title="banka asistent", layout="centered")
 
 AVATARS = {"user": ":material/person:", "assistant": ":material/account_balance:"}
 
 
-@st.cache_resource(show_spinner="Starting the assistant ...")
+@st.cache_resource(show_spinner="Zaganjam asistenta ...")
 def get_host() -> host_module.RuntimeHost:
     return host_module.RuntimeHost()
 
@@ -44,7 +44,7 @@ def _run_turn(payload: dict | Command) -> None:
         reason = describe_provider_error(exc)
         if reason is None:
             raise
-        ss.messages.append({"role": "assistant", "content": f"Sorry, {reason}."})
+        ss.messages.append({"role": "assistant", "content": f"Napaka pri modelu: {reason}."})
         return
     if "approval" in result:
         ss.approval = result["approval"]
@@ -73,13 +73,13 @@ header = st.container(
     horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"
 )
 with header:
-    st.subheader("banka assistant", anchor=False)
-    st.button("New conversation", type="tertiary", on_click=_new_conversation)
+    st.subheader("banka asistent", anchor=False)
+    st.button("Nov pogovor", type="tertiary", on_click=_new_conversation)
 
 if not ss.messages and ss.approval is None:
     st.caption(
-        "Ask about your accounts, spending, past payees, ECB exchange rates or fuel prices, "
-        "or ask me to prepare a payment. You approve every payment yourself."
+        "Vprašajte o računih, porabi, preteklih prejemnikih, tečajih ECB ali cenah goriva, "
+        "ali pa naj pripravim plačilo. Vsako plačilo potrdite sami."
     )
 
 for msg in ss.messages:
@@ -91,17 +91,17 @@ if ss.approval is not None:
     with st.chat_message("assistant", avatar=AVATARS["assistant"]):
         st.html(card_html(ss.approval["draft"], ss.approval.get("note")))
         with st.container(horizontal=True):
-            st.button("Approve", type="primary", on_click=_decide, args=("approve",))
-            st.button("Reject", type="secondary", on_click=_decide, args=("reject",))
+            st.button("Odobri", type="primary", on_click=_decide, args=("approve",))
+            st.button("Zavrni", type="secondary", on_click=_decide, args=("reject",))
 
 prompt = st.chat_input(
-    "Approve or reject the payment first" if ss.approval else "Message",
+    "Najprej odobrite ali zavrnite plačilo" if ss.approval else "Sporočilo",
     disabled=ss.approval is not None,
 )
 if prompt:
     ss.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user", avatar=AVATARS["user"]):
         st.markdown(plain_markdown(prompt))
-    with st.chat_message("assistant", avatar=AVATARS["assistant"]), st.spinner("Working ..."):
+    with st.chat_message("assistant", avatar=AVATARS["assistant"]), st.spinner("Delam ..."):
         _run_turn({"user_input": prompt})
     st.rerun()

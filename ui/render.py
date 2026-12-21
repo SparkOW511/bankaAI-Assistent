@@ -39,49 +39,71 @@ def plain_markdown(text: str) -> str:
 
 
 def format_money(amount: str, currency: str) -> str:
-    return f"{Decimal(amount):,.2f} {currency}"
+    """'2345.75' -> '2.345,75 EUR' (Slovenian notation, as in the assistant's answers)."""
+    text = f"{Decimal(amount):,.2f}".translate(str.maketrans(",.", ".,"))
+    return f"{text} {currency}"
 
 
 def card_html(draft: dict, note: str | None = None) -> str:
-    """The approval card. Every value comes from the database row, escaped."""
+    """The approval card. Every value comes from the database row and is escaped."""
     e = html.escape
     payee = draft.get("to_name")
     rows = [
-        ("To", e(payee) if payee else "Unknown payee"),
-        ("IBAN", e(format_iban(draft["to_iban"]))),
-        ("Amount", e(format_money(draft["amount"], draft["currency"]))),
-        ("Purpose", e(draft["purpose"])),
-        ("From", f"{e(draft['from_account_name'])} ({e(format_iban(draft['from_iban']))})"),
-    ]
-    body = "".join(
-        f'<div class="row"><span class="label">{label}</span>'
-        f'<span class="value{" amount" if label == "Amount" else ""}">{value}</span></div>'
-        for label, value in rows
+        ("Prejemnik", e(payee) if payee else "Neznan prejemnik", ""),
+        ("IBAN", e(format_iban(draft["to_iban"])), " mono"),
+        ("Namen", e(draft["purpose"]), ""),
+        ("Z računa", f"{e(draft['from_account_name'])} "
+                     f'<span class="mono">{e(format_iban(draft["from_iban"]))}</span>', ""),
+    ]  # fmt: skip
+    fields = "".join(
+        f'<div class="field"><dt>{label}</dt><dd class="value{cls}">{value}</dd></div>'
+        for label, value, cls in rows
     )
     warning = (
         ""
         if draft.get("known_payee")
-        else '<p class="warning">New payee: you have never paid this IBAN before. '
-        "Check it carefully.</p>"
+        else '<p class="warning">Temu prejemniku še niste plačevali. Preverite IBAN.</p>'
     )
     note_html = f'<p class="note">{e(note)}</p>' if note else ""
     return (
-        '<div class="card"><p class="card-title">Payment awaiting your approval</p>'
-        f"{note_html}{warning}{body}</div>"
+        '<div class="card">'
+        '<p class="card-label">Plačilo čaka na vašo potrditev</p>'
+        f'<p class="amount">{e(format_money(draft["amount"], draft["currency"]))}</p>'
+        f"{note_html}{warning}<dl>{fields}</dl></div>"
     )
 
 
+# Tokens from the project design system (light, neutral, one indigo accent).
 CARD_CSS = """
 <style>
-.card { border: 1px solid #EAEAEC; border-radius: 12px; padding: 16px 20px; background: #FFFFFF; }
-.card-title { margin: 0 0 12px; font-weight: 600; font-size: 15px; color: #18181B; }
-.card .row { display: flex; gap: 16px; padding: 6px 0; border-top: 1px solid #F4F4F5; }
-.card .label { width: 80px; flex: none; color: #71717A; font-size: 13px; }
-.card .value { color: #18181B; font-size: 14px; overflow-wrap: anywhere;
-               font-variant-numeric: tabular-nums; }
-.card .amount { font-weight: 600; font-size: 16px; }
-.card .warning { margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; font-size: 13px;
-                 color: #92400E; background: #FFF8EB; border: 1px solid #FDECC8; }
-.card .note { margin: 0 0 10px; font-size: 13px; color: #3F3F46; }
+:root {
+  --bg-app: #FFFFFF; --bg-subtle: #F4F4F5; --border: #EAEAEC; --border-strong: #E0E0E3;
+  --text: #18181B; --text-2: #3F3F46; --text-3: #71717A; --accent: #5B5BF6;
+  --high: #B45309; --high-bg: #FFF8EB; --high-bd: #FDECC8;
+}
+.card { background: var(--bg-app); border: 1px solid var(--border); border-radius: 12px;
+        padding: 20px; }
+.card-label { margin: 0; font-size: 13px; color: var(--text-3); }
+.card .amount { margin: 4px 0 16px; font-size: 28px; line-height: 1.15; font-weight: 600;
+                letter-spacing: -0.01em; color: var(--text);
+                font-variant-numeric: tabular-nums; }
+.card dl { margin: 0; padding: 0; }
+.card .field { display: grid; grid-template-columns: 96px 1fr; gap: 16px; padding: 8px 0;
+               border-top: 1px solid var(--border); }
+.card dt { font-size: 12px; line-height: 20px; color: var(--text-3); }
+.card dd { margin: 0; font-size: 14px; line-height: 20px; color: var(--text);
+           overflow-wrap: anywhere; }
+.card .mono, .card dd .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+                              font-size: 13px; color: var(--text-2);
+                              font-variant-numeric: tabular-nums; }
+.card dd.mono { color: var(--text); }
+.card .warning { margin: 0 0 12px; padding: 8px 12px; border-radius: 8px; font-size: 13px;
+                 color: var(--high); background: var(--high-bg);
+                 border: 1px solid var(--high-bd); }
+.card .note { margin: 0 0 12px; font-size: 13px; color: var(--text-2); }
+/* One accent: indigo marks focus and links, nothing else. */
+[data-testid="stChatInput"]:focus-within { border-color: var(--accent) !important;
+                                           box-shadow: 0 0 0 1px var(--accent) !important; }
+[data-testid="stBaseButton-tertiary"] p { color: var(--accent); }
 </style>
 """

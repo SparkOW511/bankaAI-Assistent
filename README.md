@@ -14,7 +14,7 @@ names masked before anything reaches the model.
   rates and fuel prices, in Slovenian or English.
 - **Payments**: "pay my landlord the usual rent" becomes a draft in the database. You see a
   card with the payee, IBAN, amount and purpose **read from the database**, and only your
-  click on Approve lets it execute.
+  click on Approve (*Odobri* in the Slovenian UI) lets it execute.
 
 The design goal was that the payment controls hold **even if the model misbehaves**, and
 that PII is masked in code rather than left to the model:
