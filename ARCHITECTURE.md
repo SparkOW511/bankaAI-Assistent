@@ -135,7 +135,8 @@ placeholder instead (masked, not dropped).
   masked until a restart.
 - **Regex/dictionary masking misses things.** It won't catch a name that is not in the
   database, a first name used alone, an irregular inflection, or an IBAN typed with
-  unusual separators. The masking is deterministic and
+  unusual separators. A Slovenian NER model as a second detector is the production
+  answer; candidates are listed in the README under Known limitations. The masking is deterministic and
   testable, but it is not an NER model.
 - **The vault is stored in plaintext in the checkpoint.** Encrypting it, or keeping the
   vault outside the checkpoint, would reduce exposure.

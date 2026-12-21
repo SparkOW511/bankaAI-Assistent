@@ -1,0 +1,19 @@
+# Neutral light theme: near-black primary actions, one indigo accent for links.
+[theme]
+base = "light"
+primaryColor = "#18181B"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#FAFAFA"
+textColor = "#18181B"
+linkColor = "#5B5BF6"
+borderColor = "#EAEAEC"
+baseRadius = "8px"
+baseFontSize = 14
+font = "sans-serif"
+showWidgetBorder = true
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false

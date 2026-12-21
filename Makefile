@@ -1,4 +1,4 @@
-.PHONY: up down seed test test-unit lint fmt
+.PHONY: up down seed test test-unit lint fmt ui evals
 
 up:
 	docker compose up -d --wait
@@ -22,3 +22,9 @@ lint:
 fmt:
 	uv run ruff check --fix .
 	uv run ruff format .
+
+ui: seed
+	uv run streamlit run ui/app.py
+
+evals:
+	uv run python -m evals.run
