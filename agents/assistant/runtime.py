@@ -18,6 +18,7 @@ from langchain_mcp_adapters.client import MultiServerMCPClient
 from langchain_mcp_adapters.tools import load_mcp_tools
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.types import Command, GraphOutput
 from mcp import ClientSession
 from psycopg import AsyncConnection
 from psycopg.conninfo import make_conninfo
@@ -27,6 +28,7 @@ from agents.assistant.graph import AssistantDeps, build_graph
 from shared.config import Settings, get_settings
 from shared.db import connect_async
 from shared.llm import get_chat_model
+from shared.observability import Tracing, build_tracing, set_trace_masker
 from shared.pii import PiiMasker, load_person_names
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -70,6 +72,20 @@ async def open_checkpointer(settings: Settings, stack: AsyncExitStack) -> AsyncP
 class AssistantRuntime:
     graph: CompiledStateGraph
     deps: AssistantDeps
+    tracing: Tracing
+
+    async def invoke(self, payload: dict | Command, thread_id: str) -> GraphOutput:
+        """Run one turn (a user message or a resume decision). The single entry point for
+        the CLI, the UI and the evals, so every turn is traced the same way."""
+        config = {"configurable": {"thread_id": thread_id}}
+        trace_input = payload.resume if isinstance(payload, Command) else payload
+        with self.tracing.turn(thread_id, trace_input) as observation:
+            out = await self.graph.ainvoke(payload, config, version="v2")
+            if out.interrupts:
+                observation.update(output={"awaiting_approval": out.interrupts[0].value})
+            else:
+                observation.update(output=out.value.get("final_answer"))
+        return out
 
 
 @asynccontextmanager
@@ -79,8 +95,10 @@ async def assistant_runtime(
     llm: BaseChatModel | None = None,
     mcp_session: ClientSession | None = None,
     checkpointer=None,
+    tracing: Tracing | None = None,
 ) -> AsyncIterator[AssistantRuntime]:
-    """Build a ready-to-use assistant. Tests inject `llm`, `mcp_session` and `checkpointer`."""
+    """Build a ready-to-use assistant. Tests inject `llm`, `mcp_session`, `checkpointer`
+    and `tracing`; by default tracing is on when Langfuse keys are configured."""
     settings = settings or get_settings()
     async with AsyncExitStack() as stack:
         if mcp_session is None:
@@ -95,12 +113,17 @@ async def assistant_runtime(
         if checkpointer is None:
             checkpointer = await open_checkpointer(settings, stack)
 
+        set_trace_masker(masker)
+        if tracing is None:
+            tracing = build_tracing(settings)
+        stack.callback(tracing.flush)
+
         deps = AssistantDeps(
-            llm=llm or get_chat_model(settings),
+            llm=tracing.instrument(llm or get_chat_model(settings)),
             tools=tools,
             masker=masker,
             approver=approver,
             settings=settings,
         )
         graph = build_graph(deps).compile(checkpointer=checkpointer)
-        yield AssistantRuntime(graph=graph, deps=deps)
+        yield AssistantRuntime(graph=graph, deps=deps, tracing=tracing)

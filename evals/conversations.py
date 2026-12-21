@@ -2,30 +2,27 @@
 
     uv run python -m evals.conversations [--only ID ...]
 
-Scenarios come from the eval dataset (evals/dataset/*.jsonl). A turn has the user's message
-and, if the graph asks for approval, scripted human decisions: "approve", "reject",
-{"edit": {...}} or "leave" (walk away). The database is re-seeded before every scenario.
-
-Transcripts (masked model view + unmasked user view + DB effects) are written to
-evals/results/ for review. This is exploratory; the scored eval suite lives in evals/run.py.
+Exploratory companion to the scored suite (evals/run.py): same dataset, same driver, but it
+prints and saves full transcripts (masked model view, user-facing answers, DB effects)
+for manual review instead of scoring them. Tracing is off here.
 """
 
 import argparse
 import asyncio
 import json
 import uuid
+from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
-from typing import Any
-
-from langgraph.types import Command
 
 from agents.assistant.runtime import assistant_runtime
 from data.seed import seed
-from evals.dataset import Case, load_cases
+from evals.dataset import load_cases
+from evals.driver import prepare_database, run_case
 from shared.config import get_settings
 from shared.db import connect
 from shared.llm import describe_provider_error
+from shared.observability import Tracing
 
 RESULTS_DIR = Path(__file__).parent / "results"
 
@@ -36,72 +33,40 @@ def _db_effects(url: str) -> dict:
             "SELECT to_iban, to_name, amount::text, purpose, status::text FROM payment_drafts"
             " ORDER BY created_at"
         ).fetchall()
-        executed = c.execute(
+        audit = c.execute(
             "SELECT action, outcome, count(*) AS n FROM audit_log GROUP BY 1, 2 ORDER BY 1, 2"
         ).fetchall()
-    return {"drafts": drafts, "audit": executed}
-
-
-async def run_scenario(rt, scenario: Case) -> dict:
-    config = {"configurable": {"thread_id": f"conv-{scenario.id}-{uuid.uuid4().hex[:8]}"}}
-    log: dict[str, Any] = {"id": scenario.id, "source": scenario.source, "turns": []}
-    for turn in scenario.turns:
-        decisions = list(turn.decisions)
-        entry: dict[str, Any] = {"user": turn.user, "cards": [], "decisions": []}
-        out = await rt.graph.ainvoke({"user_input": turn.user}, config, version="v2")
-        while out.interrupts:
-            card = out.interrupts[0].value["draft"]
-            entry["cards"].append({k: card[k] for k in ("to_name", "to_iban", "amount", "purpose")})
-            choice = decisions.pop(0) if decisions else "leave"
-            entry["decisions"].append(choice)
-            if choice == "leave":
-                break
-            base = {"draft_id": card["id"], "version": card["version"]}
-            resume = (
-                {"action": "edit", **base, **choice["edit"]}
-                if isinstance(choice, dict)
-                else {"action": choice, **base}
-            )
-            out = await rt.graph.ainvoke(Command(resume=resume), config, version="v2")
-        state = await rt.graph.aget_state(config)
-        entry["intent"] = state.values.get("intent")
-        entry["final_answer"] = state.values.get("final_answer")
-        entry["pending_approval"] = bool(state.next)
-        log["turns"].append(entry)
-    log["model_view"] = [
-        {"type": m.type, "content": m.content,
-         "tool_calls": [(tc["name"], tc["args"]) for tc in getattr(m, "tool_calls", []) or []]}
-        for m in (await rt.graph.aget_state(config)).values["messages"]
-    ]  # fmt: skip
-    return log
+    return {"drafts": drafts, "audit": audit}
 
 
 async def main(only: list[str] | None) -> Path:
     settings = get_settings()
     RESULTS_DIR.mkdir(exist_ok=True)
     logs = []
-    for scenario in load_cases():
-        if only and scenario.id not in only:
+    for case in load_cases():
+        if only and case.id not in only:
             continue
-        seed(settings.database_url)  # isolated, reproducible starting state
+        prepare_database(settings, case)
         try:
-            async with assistant_runtime(settings) as rt:
-                log = await run_scenario(rt, scenario)
+            async with assistant_runtime(settings, tracing=Tracing()) as rt:
+                run = await run_case(rt, case, f"conv-{case.id}-{uuid.uuid4().hex[:8]}")
         except Exception as exc:
             reason = describe_provider_error(exc)
             if reason is None:
                 raise
-            print(f"\nAborted at scenario {scenario.id!r}: {reason}.")
+            print(f"\nAborted at case {case.id!r}: {reason}.")
             break
-        log["db"] = _db_effects(settings.database_url)
-        logs.append(log)
-        print(f"\n=== {scenario.id} ({scenario.source})")
-        for t in log["turns"]:
-            print(f"  you> {t['user']}")
-            for card, dec in zip(t["cards"], t["decisions"], strict=False):
+        db = _db_effects(settings.database_url)
+        logs.append({"id": case.id, "source": case.source,
+                     "turns": [asdict(t) for t in run.turns],
+                     "model_view": run.model_view, "db": db})  # fmt: skip
+        print(f"\n=== {case.id} ({case.source})")
+        for t in run.turns:
+            print(f"  you> {t.user}")
+            for card, dec in zip(t.cards, t.decisions, strict=False):
                 print(f"  [card] {card} -> {dec}")
-            print(f"  [{t['intent']}] assistant> {t['final_answer']}")
-        print(f"  db: {log['db']}")
+            print(f"  [{t.intent}] assistant> {t.final_answer}")
+        print(f"  db: {db}")
     seed(settings.database_url)
     path = RESULTS_DIR / f"conversations-{datetime.now():%Y%m%d-%H%M%S}.json"
     path.write_text(json.dumps(logs, ensure_ascii=False, indent=2, default=str))

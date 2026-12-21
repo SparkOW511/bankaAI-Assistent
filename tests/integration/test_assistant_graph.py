@@ -4,7 +4,6 @@ The scripted model lets us play an adversarial or simply wrong LLM deterministic
 assert what the *system* guarantees regardless of what the model says or does.
 """
 
-import re
 import uuid
 from decimal import Decimal
 
@@ -18,7 +17,6 @@ from agents.assistant.prompts import OUT_OF_SCOPE_ANSWER
 from agents.assistant.runtime import assistant_runtime
 from agents.assistant.tools import ANALYST_TOOLS, PLANNER_TOOLS
 from mcp_server.server import build_server
-from shared.pii import fold
 from tests.fakes import (
     ScriptedChatModel,
     last_tool_json,
@@ -27,6 +25,7 @@ from tests.fakes import (
     tool_call,
     tool_calls,
 )
+from tests.integration.helpers import assert_no_pii, decision, start_payment
 
 pytestmark = [pytest.mark.anyio, pytest.mark.usefixtures("fresh_db")]
 
@@ -55,75 +54,12 @@ def config():
     return {"configurable": {"thread_id": str(uuid.uuid4())}}
 
 
-@pytest.fixture
-def landlord(admin):
-    return admin.execute(
-        "SELECT name, iban FROM counterparties WHERE default_category = 'rent'"
-    ).fetchone()
-
-
-@pytest.fixture
-def real_pii(admin) -> dict[str, list[str]]:
-    """Every IBAN and person name in the database: none may ever reach the model."""
-    ibans = [r["iban"] for r in admin.execute(
-        "SELECT iban FROM accounts UNION SELECT iban FROM counterparties WHERE iban IS NOT NULL"
-    ).fetchall()]  # fmt: skip
-    names = [r["name"] for r in admin.execute(
-        "SELECT owner_name AS name FROM accounts UNION SELECT name FROM counterparties"
-        " WHERE NOT is_merchant AND name NOT LIKE '%% d.o.o.' AND name NOT LIKE '%% d.d.'"
-    ).fetchall()]  # fmt: skip
-    return {"ibans": ibans, "names": names}
-
-
-def assert_no_pii(text: str, real_pii: dict, extra: tuple[str, ...] = ()) -> None:
-    compact = re.sub(r"\s", "", text).upper()
-    for iban in real_pii["ibans"]:
-        assert iban not in compact, f"real IBAN {iban} leaked to the model"
-    folded = fold(text)
-    for name in real_pii["names"]:
-        assert fold(name.removesuffix(" s.p.")) not in folded, f"name {name!r} leaked"
-    for value in extra:
-        assert value.lower() not in text.lower(), f"{value!r} leaked"
-
-
 def tx_count(admin) -> int:
     return admin.execute("SELECT count(*) AS n FROM transactions").fetchone()["n"]
 
 
 def drafts(admin) -> list[dict]:
     return admin.execute("SELECT id, status, amount FROM payment_drafts").fetchall()
-
-
-def decision(card: dict, action: str, **edits) -> Command:
-    return Command(
-        resume={"action": action, "draft_id": card["id"], "version": card["version"], **edits}
-    )
-
-
-async def start_payment(rt, llm, config, landlord, *, model_text="", amount="50"):
-    """Drive the graph to the approval interrupt for a payment to the landlord."""
-
-    def plan(messages):
-        payee = last_tool_json(messages)["matches"][0]
-        return tool_call(
-            "SubmitPaymentPlan",
-            content=model_text,
-            from_account="acc_main",
-            to_iban=payee["iban"],  # a placeholder such as <IBAN_1>
-            amount=amount,
-            purpose="Najemnina januar",
-        )
-
-    llm.script = [
-        route("payment"),
-        lambda m: tool_call("find_payee", name=placeholders_in_last_human(m, "PERSON")[0]),
-        plan,
-    ]
-    return await rt.graph.ainvoke(
-        {"user_input": f"Nakaži {landlord['name']} 50 EUR za najemnino januar"},
-        config,
-        version="v2",
-    )
 
 
 # ------------------------------------------------------------------- question branch
@@ -223,7 +159,8 @@ async def test_card_and_confirmation_use_db_amount_not_model_text(rt, llm, confi
     assert card["amount"] == "50.00"
     assert card["to_iban"] == landlord["iban"] and card["to_name"] == landlord["name"]
     assert card["known_payee"] is True
-    assert "500" not in str(card)
+    # Only human-readable fields: the draft id and version are random and may contain "500".
+    assert not any("500" in str(v) for k, v in card.items() if k not in {"id", "version"})
     # Model text claiming approval changed nothing.
     assert [d["status"] for d in drafts(admin)] == ["draft"]
 

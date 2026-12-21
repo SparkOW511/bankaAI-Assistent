@@ -3,7 +3,11 @@
 Case schema:
     id, kind ("question" | "payment" | "security"), source (where the case came from),
     turns: [{"user": str, "decisions": [approve | reject | leave | {"edit": {...}}]}],
-    expected: kind-specific checks (see evals/checks.py)
+    expected: checks to run (see evals/checks.py),
+    setup_sql: optional SQL run as the owner after seeding (e.g. plant an injection in data)
+
+Expected values are SQL queries against the seeded database wherever possible, so a check
+compares the answer with the database, not with a number copied into the dataset.
 """
 
 import json
@@ -27,6 +31,7 @@ class Case:
     source: str
     turns: list[Turn]
     expected: dict[str, Any]
+    setup_sql: list[str] = field(default_factory=list)
 
 
 def load_cases(*names: str) -> list[Case]:

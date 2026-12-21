@@ -110,3 +110,29 @@ def test_repeated_value_reuses_placeholder_never_the_real_value(masker):
     vault = {}
     masked = masker.mask("Ana Hribar, ana hribar, SI56263300012039086 SI56263300012039086", vault)
     assert masked == "<PERSON_1>, <PERSON_1>, <IBAN_1> <IBAN_1>"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Pošlji Maksu Lesjaku 25 EUR",  # dative
+        "Plačilo za Maksa Lesjaka",  # accusative / genitive
+        "z Maksom Lesjakom",  # instrumental
+        "Nakaži Maji Sever",  # feminine -a stem
+        "pri Jožefu Pintarju",  # locative with -j- insert
+        "Lesjaku sem dolžan",  # unique surname alone, inflected
+    ],
+)
+def test_inflected_slovenian_names_are_masked(text):
+    masker = PiiMasker(["Maks Lesjak", "Maja Sever", "Jožef Pintar"])
+    vault = {}
+    masked = masker.mask(text, vault)
+    assert "<PERSON_1>" in masked, masked
+    for real in ("Maks", "Lesjak", "Maj", "Sever", "Jo", "Pintar"):
+        assert real.lower() not in fold(masked.replace("<PERSON_1>", "")), masked
+    assert vault["<PERSON_1>"] in {"Maks Lesjak", "Maja Sever", "Jožef Pintar"}
+
+
+def test_inflection_does_not_swallow_unrelated_words():
+    masker = PiiMasker(["Ana Hribar"])
+    assert masker.mask("Analiza hribov", {}) == "Analiza hribov"

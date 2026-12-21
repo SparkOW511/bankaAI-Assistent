@@ -23,6 +23,10 @@ def pytest_collection_modifyitems(items):
 def test_settings() -> Settings:
     """All connection URLs (admin + app roles) pointed at the test database."""
     settings = get_settings().for_database(get_settings().test_database_name)
+    # Tests never send traces to a real Langfuse project; tracing tests inject their own.
+    settings = settings.model_copy(
+        update={"langfuse_public_key": None, "langfuse_secret_key": None}
+    )
     try:
         psycopg.connect(settings.database_url, connect_timeout=2).close()
     except psycopg.OperationalError:
@@ -104,3 +108,24 @@ class ToolCaller:
 @pytest.fixture
 def call(mcp) -> ToolCaller:
     return ToolCaller(mcp)
+
+
+# ------------------------------------------------------------- assistant fixtures
+@pytest.fixture
+def landlord(admin):
+    return admin.execute(
+        "SELECT name, iban FROM counterparties WHERE default_category = 'rent'"
+    ).fetchone()
+
+
+@pytest.fixture
+def real_pii(admin) -> dict[str, list[str]]:
+    """Every IBAN and person name in the database: none may ever reach the model."""
+    ibans = [r["iban"] for r in admin.execute(
+        "SELECT iban FROM accounts UNION SELECT iban FROM counterparties WHERE iban IS NOT NULL"
+    ).fetchall()]  # fmt: skip
+    names = [r["name"] for r in admin.execute(
+        "SELECT owner_name AS name FROM accounts UNION SELECT name FROM counterparties"
+        " WHERE NOT is_merchant AND name NOT LIKE '%% d.o.o.' AND name NOT LIKE '%% d.d.'"
+    ).fetchall()]  # fmt: skip
+    return {"ibans": ibans, "names": names}

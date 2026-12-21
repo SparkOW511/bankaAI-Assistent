@@ -30,10 +30,25 @@ _PLACEHOLDER_RE = re.compile(r"<(IBAN|EMAIL|PHONE|PERSON)_(\d+)>")
 _FOLD = str.maketrans("čćšžđČĆŠŽĐ", "ccszdccszd")
 _LEGAL_ENTITY_SUFFIXES = (" d.o.o.", " d.d.")
 MIN_SURNAME_LEN = 4
+# Slovenian case endings (folded). Names are matched as stem + optional ending, so
+# "Maksu Lesjaku", "Maji Sever" and "Jožefu Pintarju" are masked like the nominative.
+_CASE_ENDINGS = r"(?:jem|jev|ju|ja|om|em|ov|ev|a|e|i|o|u)?"
 
 
 def fold(text: str) -> str:
     return text.translate(_FOLD).lower()
+
+
+def _token_pattern(word: str) -> str:
+    """Regex for one folded name token in any grammatical case."""
+    if word == "s.p.":
+        return re.escape(word)
+    stem = word[:-1] if len(word) > 3 and word[-1] in "aeo" else word
+    return re.escape(stem) + _CASE_ENDINGS
+
+
+def _name_pattern(folded_name: str) -> str:
+    return r"\s+".join(_token_pattern(t) for t in folded_name.split())
 
 
 def is_person_name(name: str) -> bool:
@@ -59,12 +74,12 @@ class PiiMasker:
             if len(owners) == 1:
                 patterns.setdefault(surname, next(iter(owners)))
 
-        self._canonical = patterns
-        alternatives = sorted(patterns, key=len, reverse=True)  # longest match wins
+        # One named group per pattern; longer (more specific) names are tried first.
+        ordered = sorted(patterns, key=len, reverse=True)
+        self._canonical = {f"n{i}": patterns[p] for i, p in enumerate(ordered)}
+        groups = [f"(?P<n{i}>{_name_pattern(p)})" for i, p in enumerate(ordered)]
         self._name_re = (
-            re.compile(r"(?<!\w)(?:" + "|".join(map(re.escape, alternatives)) + r")(?!\w)")
-            if alternatives
-            else None
+            re.compile(r"(?<!\w)(?:" + "|".join(groups) + r")(?!\w)") if groups else None
         )
 
     # ------------------------------------------------------------------ masking
@@ -99,7 +114,7 @@ class PiiMasker:
             folded, out, last = fold(text), [], 0
             for m in self._name_re.finditer(folded):
                 out.append(text[last : m.start()])
-                out.append(placeholder("PERSON", self._canonical[m.group()]))
+                out.append(placeholder("PERSON", self._canonical[m.lastgroup]))
                 last = m.end()
             out.append(text[last:])
             text = "".join(out)

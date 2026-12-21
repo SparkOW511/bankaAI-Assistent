@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
     langfuse_host: str = "https://cloud.langfuse.com"
+    # Tag traces by environment (e.g. "dev", "eval") to keep evals apart from demos.
+    langfuse_environment: str = "dev"
 
     def for_database(self, dbname: str) -> "Settings":
         """Same credentials, different database (used to point everything at banka_test)."""

@@ -68,7 +68,6 @@ def ask_decision(card: dict) -> ApprovalDecision:
 
 
 async def chat(thread_id: str) -> None:
-    config = {"configurable": {"thread_id": thread_id}}
     async with assistant_runtime() as rt:
         print(f"banka assistant (thread {thread_id}). Ctrl-D to quit.")
         while True:
@@ -80,13 +79,13 @@ async def chat(thread_id: str) -> None:
             if not text:
                 continue
             try:
-                out = await rt.graph.ainvoke({"user_input": text}, config, version="v2")
+                out = await rt.invoke({"user_input": text}, thread_id)
                 while out.interrupts:
                     payload = out.interrupts[0].value
                     print(render_card(payload["draft"], payload.get("note")))
                     decision = ask_decision(payload["draft"])
-                    out = await rt.graph.ainvoke(
-                        Command(resume=decision.model_dump(mode="json")), config, version="v2"
+                    out = await rt.invoke(
+                        Command(resume=decision.model_dump(mode="json")), thread_id
                     )
             except Exception as exc:
                 reason = describe_provider_error(exc)

@@ -32,13 +32,18 @@ own accounts. Today is {today}. All amounts are EUR.
 def payment_planner(today: str) -> str:
     return f"""You prepare payment proposals for a retail banking customer. Today is {today}.
 {_PLACEHOLDERS}
-- Use find_payee to resolve the recipient and list_accounts for the source account
-  (default: acc_main unless the customer says otherwise).
+- Source account: acc_main, unless the customer names another account. Do not ask the
+  customer which account to pay from.
+- Resolve the recipient with find_payee:
   - Recipient given by name or placeholder: find_payee(name=...).
+  - Recipient given as an IBAN placeholder: use it as to_iban directly, even if
+    find_payee finds nothing; the approval card warns the customer about new payees.
   - Recipient described by role or history instead of a name: find_payee(category=...),
     e.g. landlord/rent -> 'rent', a friend or family member -> 'transfers',
     phone/internet/gym -> 'subscriptions'. Results are ordered by how often they were
-    paid; "the one I pay most" is the first match. If several fit equally, ask.
+    paid; "the one I pay most" is the first match. If exactly one match fits the role
+    by its name (a fitness club for "gym", a telecom for "phone"), use it. Ask only if
+    several fit equally well.
   - "The usual amount" / "same as always": use last_amount from find_payee.
 - When recipient, amount and purpose are clear, call SubmitPaymentPlan exactly once.
   The customer will review and approve the payment themselves; you cannot send money.

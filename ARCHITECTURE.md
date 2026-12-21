@@ -94,14 +94,17 @@ The model sees placeholders only:
 | Tool results → LLM | yes | `call_tool_masked` masks the JSON before creating the `ToolMessage` |
 | LLM tool args → MCP | unmasked in code | `unmask_obj` replaces placeholders right before the call |
 | Approval card, confirmation | real values | built from the database for the human, never sent to the LLM |
-| Langfuse traces | yes (phase 4) | LLM-level callbacks only, plus the Langfuse `mask` hook as a last line of defense |
+| Langfuse: LLM calls | yes | callback handler is attached to the chat model, not to the graph, so graph state (vault, `final_answer`) is never serialized; model inputs are already masked |
+| Langfuse: turn input/output | yes, by the `mask` hook | one `assistant-turn` observation per invocation holds the raw user message and the unmasked final answer; the Langfuse `mask` function (same masker) rewrites them before export |
 
 What gets masked:
 - IBANs (any IBAN-shaped token, even with a wrong checksum)
 - e-mails, Slovenian phone numbers
 - person names from the database: account owners and non-company counterparties,
-  sole traders included. Matching ignores case and Slovenian diacritics. A surname alone
-  is masked only if it is unique.
+  sole traders included. Matching ignores case and Slovenian diacritics, and accepts
+  Slovenian case endings ("Maksu Lesjaku", "Maji Sever"). A surname alone is masked only
+  if it is unique. The case endings were added after the eval suite caught a dative name
+  reaching the model.
 
 Real values still exist in:
 - the `bank` schema itself
@@ -109,6 +112,19 @@ Real values still exist in:
 - the CLI/UI output
 
 The checkpoint schema is therefore as sensitive as the banking data.
+
+### Traces: two layers, and how they are verified
+
+The Langfuse SDK applies `mask` to every input, output and metadata value of every
+observation before export (`shared/observability.py`). If the function raises, Langfuse
+replaces the value with a fixed "fully masked" string, so it fails closed. Placeholders in
+traces are per value and not reversible; the vault never leaves the checkpoint.
+
+The PII eval (`evals/run.py`) checks this in three places for every case: the model's
+message history, the spans captured locally from the same OpenTelemetry pipeline Langfuse
+exports from, and the observations read back from the Langfuse API. It also checks that
+when the customer-facing answer contains a real name or IBAN, the traced copy contains a
+placeholder instead (masked, not dropped).
 
 ## Known weaknesses
 
@@ -118,7 +134,8 @@ The checkpoint schema is therefore as sensitive as the banking data.
 - **Names are loaded once at agent start.** A payee added while the agent runs is not
   masked until a restart.
 - **Regex/dictionary masking misses things.** It won't catch a name that is not in the
-  database, or an IBAN typed with unusual separators. The masking is deterministic and
+  database, a first name used alone, an irregular inflection, or an IBAN typed with
+  unusual separators. The masking is deterministic and
   testable, but it is not an NER model.
 - **The vault is stored in plaintext in the checkpoint.** Encrypting it, or keeping the
   vault outside the checkpoint, would reduce exposure.
