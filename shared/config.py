@@ -1,17 +1,40 @@
 """Central, typed configuration loaded from environment variables / `.env`."""
 
+from datetime import date
+from decimal import Decimal
 from functools import lru_cache
 from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_LOCAL = "localhost:5433"
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    database_url: str = "postgresql://banka:banka_local_dev@localhost:5433/banka"
-    test_database_url: str = "postgresql://banka:banka_local_dev@localhost:5433/banka_test"
+    # Admin/owner connection: schema management and seeding only.
+    database_url: str = f"postgresql://banka:banka_local_dev@{_LOCAL}/banka"
+    test_database_name: str = "banka_test"
+
+    # Least-privilege application roles (see shared/db/grants.sql).
+    mcp_reader_database_url: str = f"postgresql://bank_mcp_reader:reader_local_dev@{_LOCAL}/banka"
+    mcp_writer_database_url: str = f"postgresql://bank_mcp_writer:writer_local_dev@{_LOCAL}/banka"
+    approver_database_url: str = f"postgresql://bank_approver:approver_local_dev@{_LOCAL}/banka"
+
+    # "Today" for relative periods (this_month, last_30_days, ...). Pinned to the seed's
+    # default as-of date so demos and evals are reproducible. Unset to use the real date.
+    reference_date: date | None = date(2026, 12, 20)
+
+    # Payment guardrails enforced by the MCP server.
+    max_payment_amount: Decimal = Decimal("5000.00")
+
+    # External data
+    ecb_rates_url: str = "https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml"
+    ecb_cache_ttl_seconds: int = 3600
+    # Dotted path "module:Class" of the FuelPriceForecaster implementation.
+    fuel_forecaster: str = "mcp_server.fuel:SampleDataForecaster"
 
     # LLM provider is swappable via .env (wired up in phase 3).
     llm_provider: Literal["azure_openai", "openai"] = "azure_openai"
@@ -25,6 +48,19 @@ class Settings(BaseSettings):
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
     langfuse_host: str = "https://cloud.langfuse.com"
+
+    def for_database(self, dbname: str) -> "Settings":
+        """Same credentials, different database (used to point everything at banka_test)."""
+        from shared.db import with_dbname
+
+        return self.model_copy(
+            update={
+                "database_url": with_dbname(self.database_url, dbname),
+                "mcp_reader_database_url": with_dbname(self.mcp_reader_database_url, dbname),
+                "mcp_writer_database_url": with_dbname(self.mcp_writer_database_url, dbname),
+                "approver_database_url": with_dbname(self.approver_database_url, dbname),
+            }
+        )
 
 
 @lru_cache

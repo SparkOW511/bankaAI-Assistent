@@ -41,3 +41,34 @@ last line of defense beneath the MCP server's own approval check.
 All data is synthetic (Faker `sl_SI`). IBANs are structurally valid Slovenian IBANs
 (real bank codes, national check digits and ISO 13616 mod-97 check digits) but do not
 belong to real accounts.
+
+## MCP server
+
+```bash
+uv run banka-mcp                               # stdio (spawned by an agent)
+uv run banka-mcp --transport streamable-http   # http://127.0.0.1:8000/mcp
+uv run mcp dev mcp_server/server.py            # MCP Inspector
+```
+
+| Tool                      | Access | DB role           | Notes |
+|---------------------------|--------|-------------------|-------|
+| `list_accounts`           | read   | `bank_mcp_reader` | ids, IBANs, balances |
+| `get_transactions`        | read   | `bank_mcp_reader` | date range ≤ 366 days, optional category |
+| `get_spending_summary`    | read   | `bank_mcp_reader` | `this_month`, `last_month`, `last_N_days`, `YYYY-MM`, `YYYY`, ranges; by category / month / counterparty |
+| `find_payee`              | read   | `bank_mcp_reader` | accent-insensitive fuzzy match over past payees with an IBAN |
+| `get_exchange_rate`       | read   | (none)            | ECB daily reference rates, cached, stale fallback |
+| `get_fuel_price_forecast` | read   | (none)            | stub behind the `FuelPriceForecaster` protocol (`FUEL_FORECASTER`) |
+| `create_payment_draft`    | write  | `bank_mcp_writer` | validates IBAN checksum, amount limit, purpose; moves no money |
+| `execute_payment`         | write  | `bank_mcp_writer` | refuses anything not `approved`; balance check; audited |
+
+There is deliberately **no approve/reject tool**. Approval is a human action
+(`shared/payments.py`) that runs as `bank_approver`. The refusal to execute an
+unapproved draft is enforced by three independent layers:
+
+1. `execute_payment` checks the status under `SELECT ... FOR UPDATE`.
+2. A Postgres trigger only allows `approved -> executed`.
+3. Separation of duties in the database: the writer role cannot set `approved`, and the
+   approver role cannot set `executed` or book transactions.
+
+Every payment action, including refused attempts, is written to the append-only
+`bank.audit_log`.

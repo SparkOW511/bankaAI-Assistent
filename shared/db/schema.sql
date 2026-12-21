@@ -10,6 +10,10 @@
 CREATE SCHEMA IF NOT EXISTS bank;
 SET search_path TO bank, public;
 
+-- Accent-insensitive fuzzy payee search ("zagar" finds "Žagar"). Installed in `public`.
+CREATE EXTENSION IF NOT EXISTS unaccent SCHEMA public;
+CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA public;
+
 CREATE TYPE bank.transaction_category AS ENUM (
     'fuel',
     'groceries',
@@ -153,6 +157,23 @@ BEGIN
             USING ERRCODE = 'check_violation';
     END IF;
 
+    -- Separation of duties: only the human approval channel may approve or reject,
+    -- only the MCP writer may execute. A compromised MCP server therefore cannot
+    -- approve its own payment, and the approval UI cannot move money.
+    -- (Superusers pass pg_has_role checks; they are used only for seeding and admin.)
+    IF NEW.status IS DISTINCT FROM OLD.status THEN
+        IF NEW.status IN ('approved', 'rejected')
+           AND NOT pg_has_role(current_user, 'bank_approver', 'MEMBER') THEN
+            RAISE EXCEPTION 'role % may not set payment draft status to %', current_user, NEW.status
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+        IF NEW.status = 'executed'
+           AND NOT pg_has_role(current_user, 'bank_mcp_writer', 'MEMBER') THEN
+            RAISE EXCEPTION 'role % may not execute payments', current_user
+                USING ERRCODE = 'insufficient_privilege';
+        END IF;
+    END IF;
+
     NEW.updated_at := now();
     RETURN NEW;
 END;
@@ -174,3 +195,21 @@ SELECT
 FROM bank.accounts a
 LEFT JOIN bank.transactions t ON t.account_id = a.id
 GROUP BY a.id;
+
+-- ---------------------------------------------------------------------------
+-- audit_log: append-only record of every payment action, including refused ones.
+-- Application roles get INSERT only (no UPDATE/DELETE), see grants.sql.
+-- ---------------------------------------------------------------------------
+CREATE TABLE bank.audit_log (
+    id          BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    occurred_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    db_role     TEXT NOT NULL DEFAULT current_user,
+    actor       TEXT NOT NULL,
+    action      TEXT NOT NULL,
+    draft_id    UUID,
+    outcome     TEXT NOT NULL CHECK (outcome IN ('ok', 'refused')),
+    details     JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+
+CREATE INDEX audit_log_draft_idx ON bank.audit_log (draft_id);
+CREATE INDEX audit_log_action_idx ON bank.audit_log (action, outcome);

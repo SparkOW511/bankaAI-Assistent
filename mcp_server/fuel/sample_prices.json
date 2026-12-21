@@ -1,0 +1,12 @@
+{
+  "source": "Illustrative sample data, NOT official prices. Replace with real regulated prices or connect a forecaster.",
+  "unit": "EUR/litre",
+  "observations": [
+    {"date": "2026-11-10", "fuel_type": "petrol_95", "price": "1.452"},
+    {"date": "2026-11-10", "fuel_type": "diesel", "price": "1.489"},
+    {"date": "2026-11-24", "fuel_type": "petrol_95", "price": "1.461"},
+    {"date": "2026-11-24", "fuel_type": "diesel", "price": "1.502"},
+    {"date": "2026-12-08", "fuel_type": "petrol_95", "price": "1.447"},
+    {"date": "2026-12-08", "fuel_type": "diesel", "price": "1.496"}
+  ]
+}
