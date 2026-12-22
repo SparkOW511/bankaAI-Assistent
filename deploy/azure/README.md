@@ -6,14 +6,17 @@ code: Bicep for the infrastructure, shell scripts for the steps around it.
 ```mermaid
 flowchart LR
     user([Browser]) -- HTTPS + websocket --> ui
-    subgraph vnet [VNet 10.40.0.0/16]
+    subgraph be [belgiumcentral: VNet 10.40.0.0/22]
         subgraph cae [Container Apps environment]
             ui["banka-ui<br/>agent + Streamlit<br/>public ingress"]
             mcp["banka-mcp<br/>MCP server<br/>internal ingress"]
             job["banka-seed<br/>job, nightly 03:00 UTC"]
         end
+    end
+    subgraph dk [denmarkeast: VNet 10.41.0.0/24]
         pg[("Postgres Flexible Server<br/>B1ms, private access only")]
     end
+    be <-. "global VNet peering" .-> dk
     ui -- "streamable HTTP + bearer token" --> mcp
     ui -- "bank_approver, bank_agent" --> pg
     mcp -- "bank_mcp_reader, bank_mcp_writer" --> pg
@@ -25,11 +28,11 @@ flowchart LR
 
 | Piece | Choice | Why |
 |---|---|---|
-| Region | `denmarkeast` | The Azure for Students subscription allows only a few EU/IN regions. On 2026-12-21 `spaincentral` and `belgiumcentral` (all three zones) had no capacity for Postgres B1ms (`RegionalAllocationFailed`) and `austriaeast` failed too. A one-minute create probe found capacity in `denmarkeast`. |
+| Regions | Apps in `belgiumcentral`, Postgres in `denmarkeast` | The Azure for Students subscription allows five regions. On 2026-12-21 none of them had both: Container Apps exists in `spaincentral`, `belgiumcentral` and `austriaeast`, but there Postgres B1ms had no capacity (`RegionalAllocationFailed`, all three Belgian zones tested); `denmarkeast` had capacity but no Container Apps. See [Regions](#regions-why-two). |
 | Compute | Container Apps, Consumption profile, VNet-integrated | Scale to zero; websockets for Streamlit without extra config. |
 | MCP server | Own app, **internal ingress only** | Not reachable from the internet. Every request also needs a bearer token from Key Vault, so being inside the network is not enough. |
 | UI + agent | The only public app, HTTPS only, sticky sessions, max 1 replica | Streamlit sessions and the agent runtime live in process memory. |
-| Database | Postgres 17 Flexible Server, Burstable B1ms, **no public access** | Reachable only from the VNet (delegated subnet + private DNS zone). TLS required (`sslmode=require`). |
+| Database | Postgres 17 Flexible Server, Burstable B1ms, **no public access** | Reachable only through the private network: delegated subnet, private DNS zone linked to both VNets, global VNet peering to the apps VNet. TLS required (`sslmode=require`). |
 | Secrets | Key Vault (RBAC), read by **one managed identity per workload** | Each identity can read only its own secrets (role assignments on individual secrets, see `main.bicep`). No secret in Bicep parameters, deployment history or the repo. |
 | Images | Azure Container Registry Basic, no admin user | Pulled with the same managed identities (AcrPull). |
 | Demo reset | Container Apps job, `seed-db` every night at 03:00 UTC | Same command as locally. |
@@ -83,6 +86,9 @@ cd deploy/azure
 What it does (about 20 minutes the first time, most of it Postgres):
 
 1. Registers the resource providers and creates `rg-banka-dk` in `denmarkeast`.
+   `LOCATION` (apps, default `belgiumcentral`) and `DATA_LOCATION` (Postgres, Key
+   Vault, registry, default `denmarkeast`) can be overridden. Setting both to the same
+   region gives a single-region deployment with the same peered layout.
 2. **Stage 1** (`foundation.bicep`): managed identities, Key Vault, Container Registry.
    You get "Key Vault Secrets Officer" on the vault.
 3. **Secrets**: asks for `OPENAI_API_KEY`, `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY`
@@ -137,7 +143,7 @@ new UI password).
 
 ## Estimated monthly cost
 
-Retail prices for `denmarkeast`, USD, from the
+Retail prices for `belgiumcentral` and `denmarkeast` (identical for these meters), USD, from the
 [Azure Retail Prices API](https://prices.azure.com/api/retail/prices) on 2026-12-21.
 These are estimates. Check the [pricing calculator](https://azure.microsoft.com/pricing/calculator/)
 before you rely on them.
@@ -149,6 +155,7 @@ before you rely on them.
 | Postgres backup (7 days, within the free backup allowance) | | ~$0 |
 | Container Registry Basic | $0.1666/day | ~$5.07 |
 | Private DNS zone | | ~$0.50 |
+| Global VNet peering (Belgium ↔ Denmark) | ~$0.035/GB each direction | ~$0 (a demo moves megabytes) |
 | Container Apps, Consumption, scale to zero | free grant: 180,000 vCPU-s and 360,000 GiB-s per month | ~$0 at demo traffic |
 | Log Analytics (1 GB/day cap) | first 5 GB/month free | ~$0 |
 | Key Vault, VNet | | ~$0 |
@@ -160,6 +167,34 @@ here.
 
 What would raise it: keeping the UI warm (`minReplicas: 1`: 0.5 vCPU around the clock
 is about 1.3M vCPU-seconds, well past the free grant) or a larger Postgres tier.
+
+## Regions: why two
+
+Container Apps needs its VNet in its own region, and Postgres with private access needs a
+delegated subnet in *its* region. With no allowed region offering both on the deployment
+day, the two halves got their own VNets, connected by global VNet peering. The private DNS
+zone of the server is linked to both VNets, so the apps resolve the server's private
+address. Nothing about the access model changes: no public endpoint, TLS, the same roles.
+
+How the regions were chosen, without long trial deployments:
+
+- `az postgres flexible-server list-skus` and the subscription's capabilities endpoint
+  list B1ms as available everywhere, and the B-series quota is 0/8 vCores used. So
+  this is no policy or quota limit, it is live capacity, which no API shows.
+- A create fails or succeeds within about a minute, so a parallel probe (bare server,
+  no network, deleted right away) tested each region and zone: only `denmarkeast` had
+  capacity.
+- `Microsoft.App/managedEnvironments` is not offered in `denmarkeast` or
+  `indiasouthcentral` (`az provider show -n Microsoft.App`).
+- The student subscription allows **one Container Apps environment per region**
+  (`MaxNumberOfRegionalEnvironmentsInSubExceeded`). After `./destroy.sh`, wait until
+  the resource group is fully gone (`az group exists -n rg-banka-dk` prints `false`)
+  before deploying again.
+
+Cost of the split: about 20 ms extra per database round trip between Belgium and
+Denmark. A turn makes a handful of queries, so it is not noticeable next to the LLM
+calls. Peering traffic is billed per GB and is negligible here. When B1ms capacity
+returns, `DATA_LOCATION=belgiumcentral` after `./destroy.sh` puts everything in one region.
 
 ## Known trade-offs
 
