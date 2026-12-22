@@ -32,6 +32,7 @@ die() { printf 'error: %s\n' "$*" >&2; exit 1; }
 
 command -v az >/dev/null || die "Azure CLI not found (brew install azure-cli)"
 command -v docker >/dev/null || die "docker not found"
+docker info >/dev/null 2>&1 || die "Docker is not running (start Docker Desktop)"
 command -v python3 >/dev/null || die "python3 not found"
 az account show -o none 2>/dev/null || die "not logged in: run 'az login' first"
 
