@@ -26,6 +26,13 @@ flowchart LR
     ui -- HTTPS --> openai[(OpenAI API)] & langfuse[(Langfuse Cloud)]
 ```
 
+**Status:** deployed with `./deploy.sh` on 2026-12-22 (apps in `belgiumcentral`, Postgres in
+`denmarkeast`). Checked after the deploy: the first seed job succeeded; the MCP server
+started and opened its database pools across the VNet peering (it exits at startup if it
+cannot); the UI answers over HTTPS only (HTTP is redirected) and shows the password gate,
+which rejects a wrong password; the MCP app's internal name and the public domain both
+return 404 from the internet.
+
 | Piece | Choice | Why |
 |---|---|---|
 | Regions | Apps in `belgiumcentral`, Postgres in `denmarkeast` | The Azure for Students subscription allows five regions. On 2026-12-21 none of them had both: Container Apps exists in `spaincentral`, `belgiumcentral` and `austriaeast`, but there Postgres B1ms had no capacity (`RegionalAllocationFailed`, all three Belgian zones tested); `denmarkeast` had capacity but no Container Apps. See [Regions](#regions-why-two). |
